@@ -1,3 +1,4 @@
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,9 +16,11 @@ def test_save_read_and_list_images_newest_first(tmp_path: Path) -> None:
     newer = repository.save("newer.png", b"newer", newer_time)
 
     assert older.size_bytes == 5
+    assert older.relative_path == "2026/01/01/older.jpg"
     assert newer.captured_at == newer_time
-    assert repository.read("newer.png") == b"newer"
+    assert repository.read(newer.relative_path) == b"newer"
     assert [image.name for image in repository.list_images(0, 1)] == ["newer.png"]
+    assert repository.list_images(0, 1)[0].relative_path == "2026/01/02/newer.png"
     assert repository.list_images(1, 1)[0].name == "older.jpg"
 
 
@@ -28,6 +31,8 @@ def test_save_read_and_list_images_newest_first(tmp_path: Path) -> None:
         "..\\outside.jpg",
         "/tmp/outside.jpg",
         "nested/image.jpg",
+        "2026/02/30/image.jpg",
+        "2026/2/03/image.jpg",
         "",
         ".",
         "..",
@@ -75,3 +80,48 @@ def test_read_returns_none_for_missing_image(tmp_path: Path) -> None:
     repository = FileSystemImageRepository(tmp_path)
 
     assert repository.read("missing.jpg") is None
+
+
+def test_list_images_filters_by_inclusive_start_and_exclusive_end(
+    tmp_path: Path,
+) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    images = [
+        repository.save(
+            f"{day}.jpg",
+            b"image",
+            datetime(2026, 12, day, 12, tzinfo=UTC),
+        )
+        for day in (1, 2, 3)
+    ]
+    for image in images:
+        timestamp = image.captured_at.timestamp()
+        os.utime(tmp_path / image.relative_path, (timestamp, timestamp))
+
+    matching = repository.list_images(
+        0,
+        10,
+        start=datetime(2026, 12, 2, tzinfo=UTC),
+        end=datetime(2026, 12, 3, tzinfo=UTC),
+    )
+
+    assert [image.name for image in matching] == ["2.jpg"]
+
+
+def test_lists_existing_flat_images_and_new_date_folders(tmp_path: Path) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    (tmp_path / "legacy.jpg").write_bytes(b"legacy")
+    saved = repository.save(
+        "new.jpg",
+        b"new",
+        datetime(2026, 12, 2, tzinfo=UTC),
+    )
+
+    images = repository.list_images(0, 10)
+
+    assert {image.relative_path for image in images} == {
+        "legacy.jpg",
+        "2026/12/02/new.jpg",
+    }
+    assert repository.read("legacy.jpg") == b"legacy"
+    assert repository.read(saved.relative_path) == b"new"

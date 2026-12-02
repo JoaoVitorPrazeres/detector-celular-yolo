@@ -9,6 +9,7 @@ um painel web para acompanhar a câmera ao vivo e consultar as capturas.
 - Controles para iniciar e parar a detecção.
 - Indicadores de desempenho e horário da última captura.
 - Galeria paginada de imagens salvas localmente.
+- Filtro automático da galeria por período de datas.
 - Acesso à interface e à API protegido por autenticação HTTP Basic.
 - Fonte de vídeo configurável: webcam, arquivo de vídeo ou câmera RTSP.
 
@@ -146,8 +147,10 @@ proteja seu `.env` e evite compartilhar a URL em logs ou capturas de tela.
 O diretório de imagens precisa existir ou ser criável pelo usuário que executa
 a aplicação. Para salvar em um compartilhamento Samba, monte-o no sistema
 operacional e configure `IMAGE_DIRECTORY` com o caminho desse ponto de montagem.
-A aplicação web grava no diretório local configurado; as variáveis `SAMBA_*`
-abaixo pertencem ao CLI legado.
+A aplicação web grava no diretório local configurado, organizando as capturas
+por data em `AAAA/MM/DD`. As imagens antigas que já estejam diretamente na raiz
+do diretório continuam aparecendo na galeria. As variáveis `SAMBA_*` abaixo
+pertencem ao CLI legado.
 
 ## Compartilhamento Samba para o CLI legado
 

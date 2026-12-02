@@ -152,13 +152,13 @@ class DetectionService:
                         f"celular_detectado_{captured_at.strftime('%Y-%m-%d_%H-%M-%S_')}"
                         f"{captured_at.microsecond:06d}.jpg"
                     )
-                    self._image_repository.save(
+                    saved_image = self._image_repository.save(
                         filename, encoded.tobytes(), captured_at
                     )
                     last_saved_at = now
                     self._logger.info(
                         "Imagem de detecção salva",
-                        extra={"image_name": filename},
+                        extra={"image_path": saved_image.relative_path},
                     )
 
                 elapsed = now - last_fps_update

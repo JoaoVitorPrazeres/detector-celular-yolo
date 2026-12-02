@@ -1,6 +1,8 @@
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, StreamingResponse
@@ -106,12 +108,31 @@ def list_images(
     runtime: RuntimeDependency,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=24, ge=1, le=100),
+    start: Annotated[datetime | None, Query()] = None,
+    end: Annotated[datetime | None, Query()] = None,
 ) -> ImagePage:
-    images = runtime.image_repository.list_images(offset, limit)
+    if start is not None and start.utcoffset() is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A data inicial deve incluir o fuso horário.",
+        )
+    if end is not None and end.utcoffset() is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A data final deve incluir o fuso horário.",
+        )
+    if start is not None and end is not None and start >= end:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A data inicial deve ser anterior à data final.",
+        )
+
+    images = runtime.image_repository.list_images(offset, limit, start, end)
     return ImagePage(
         items=[
             ImageItem(
                 name=image.name,
+                path=image.relative_path,
                 captured_at=image.captured_at,
                 size_bytes=image.size_bytes,
             )
@@ -123,7 +144,7 @@ def list_images(
 
 
 @router.get(
-    "/imagens/{nome}",
+    "/imagens/{nome:path}",
     responses={
         400: {"model": ErrorResponse},
         401: {"model": ErrorResponse},

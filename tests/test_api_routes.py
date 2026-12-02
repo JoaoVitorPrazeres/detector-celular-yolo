@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -228,7 +229,9 @@ def test_start_endpoint_reports_camera_failure(
 
 def test_image_listing_and_serving(tmp_path: Path) -> None:
     repository = FileSystemImageRepository(tmp_path)
-    repository.save("capture.jpg", b"jpeg-bytes", datetime(2026, 1, 1, tzinfo=UTC))
+    saved = repository.save(
+        "capture.jpg", b"jpeg-bytes", datetime(2026, 1, 1, tzinfo=UTC)
+    )
     runtime = ApiRuntime(
         cast(DetectionService, FakeDetectionService()),
         cast(ImageRepository, repository),
@@ -242,11 +245,12 @@ def test_image_listing_and_serving(tmp_path: Path) -> None:
     with TestClient(app) as client:
         client.auth = ("operator", "secret")
         listing = client.get("/api/imagens?offset=0&limit=5")
-        image = client.get("/imagens/capture.jpg")
+        image = client.get(f"/imagens/{saved.relative_path}")
         missing = client.get("/imagens/missing.jpg")
 
     assert listing.status_code == 200
     assert listing.json()["items"][0]["name"] == "capture.jpg"
+    assert listing.json()["items"][0]["path"] == "2026/01/01/capture.jpg"
     assert listing.json()["items"][0]["size_bytes"] == 10
     assert image.status_code == 200
     assert image.headers["content-type"] == "image/jpeg"
@@ -286,6 +290,54 @@ def test_gallery_rejects_invalid_pagination(
     response = client.get("/api/imagens?offset=-1")
 
     assert response.status_code == 422
+
+
+def test_gallery_filters_by_datetime_range(tmp_path: Path) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    selected = repository.save(
+        "selected.jpg",
+        b"selected",
+        datetime(2026, 1, 2, 12, tzinfo=UTC),
+    )
+    excluded = repository.save(
+        "excluded.jpg",
+        b"excluded",
+        datetime(2026, 1, 3, 12, tzinfo=UTC),
+    )
+    for image in (selected, excluded):
+        timestamp = image.captured_at.timestamp()
+        os.utime(tmp_path / image.relative_path, (timestamp, timestamp))
+
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        cast(ImageRepository, repository),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        client.auth = ("operator", "secret")
+        response = client.get(
+            "/api/imagens",
+            params={
+                "start": "2026-01-02T00:00:00Z",
+                "end": "2026-01-03T00:00:00Z",
+            },
+        )
+        invalid_range = client.get(
+            "/api/imagens",
+            params={
+                "start": "2026-01-03T00:00:00Z",
+                "end": "2026-01-02T00:00:00Z",
+            },
+        )
+
+    assert response.status_code == 200
+    assert [image["name"] for image in response.json()["items"]] == ["selected.jpg"]
+    assert invalid_range.status_code == 422
 
 
 def test_video_endpoint_streams_published_mjpeg_frame(

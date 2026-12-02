@@ -21,6 +21,9 @@ const elements = {
   pageLabel: document.querySelector("#page-label"),
   previous: document.querySelector("#previous-page"),
   next: document.querySelector("#next-page"),
+  filterStart: document.querySelector("#filter-start"),
+  filterEnd: document.querySelector("#filter-end"),
+  clearFilter: document.querySelector("#clear-filter"),
   notice: document.querySelector("#notice"),
 };
 
@@ -122,7 +125,7 @@ function createImageCard(image) {
   article.className = "gallery-card";
 
   const link = document.createElement("a");
-  link.href = `/imagens/${encodeURIComponent(image.name)}`;
+  link.href = `/imagens/${image.path.split("/").map(encodeURIComponent).join("/")}`;
   link.target = "_blank";
   link.rel = "noopener";
   link.setAttribute("aria-label", `Abrir captura ${image.name}`);
@@ -153,6 +156,12 @@ function createImageCard(image) {
   return article;
 }
 
+function dateBoundary(value, nextDay = false) {
+  if (!value) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day + Number(nextDay)).toISOString();
+}
+
 async function refreshGallery({ resetOffset = false } = {}) {
   if (resetOffset) currentOffset = 0;
   elements.grid.setAttribute("aria-busy", "true");
@@ -160,8 +169,30 @@ async function refreshGallery({ resetOffset = false } = {}) {
   elements.message.textContent = "Carregando capturas…";
 
   try {
+    const startDate = elements.filterStart.value;
+    const endDate = elements.filterEnd.value;
+    elements.filterStart.max = endDate;
+    elements.filterEnd.min = startDate;
+    if (startDate && endDate && startDate > endDate) {
+      elements.grid.replaceChildren();
+      elements.count.textContent = "0";
+      elements.pageLabel.textContent = "Página 1";
+      elements.previous.disabled = true;
+      elements.next.disabled = true;
+      elements.message.textContent = "A data inicial deve ser anterior ou igual à data final.";
+      return;
+    }
+
+    const query = new URLSearchParams({
+      offset: String(currentOffset),
+      limit: String(PAGE_QUERY_SIZE),
+    });
+    const start = dateBoundary(startDate);
+    const end = dateBoundary(endDate, true);
+    if (start) query.set("start", start);
+    if (end) query.set("end", end);
     const response = await request(
-      `/api/imagens?offset=${currentOffset}&limit=${PAGE_QUERY_SIZE}`,
+      `/api/imagens?${query.toString()}`,
     );
     const page = await response.json();
     const hasMore = page.items.length > PAGE_SIZE;
@@ -228,6 +259,17 @@ async function controlDetection(action) {
 elements.start.addEventListener("click", () => controlDetection("iniciar"));
 elements.stop.addEventListener("click", () => controlDetection("parar"));
 elements.refresh.addEventListener("click", () => refreshGallery({ resetOffset: true }));
+elements.filterStart.addEventListener("change", () =>
+  refreshGallery({ resetOffset: true }),
+);
+elements.filterEnd.addEventListener("change", () =>
+  refreshGallery({ resetOffset: true }),
+);
+elements.clearFilter.addEventListener("click", () => {
+  elements.filterStart.value = "";
+  elements.filterEnd.value = "";
+  refreshGallery({ resetOffset: true });
+});
 elements.previous.addEventListener("click", () => {
   currentOffset = Math.max(0, currentOffset - PAGE_SIZE);
   refreshGallery();
