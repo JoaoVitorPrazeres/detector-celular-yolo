@@ -1,5 +1,36 @@
 __pycache__/
 .env
+.env.*
+!.env.example
 *.pyc
 venv/
 .venv/
+
+# Agent skills and generated knowledge maps
+/.opencode/
+/.agents/
+/.claude/
+/skills/
+/graphify-out/
+*.skill
+
+# Browser automation artifacts
+/.playwright-cli/
+/playwright-report/
+/test-results/
+/screenshots/
+
+# Local models and captured detection images
+*.pt
+*.onnx
+/captures/
+/capturas/
+/detections/
+/captured_images/
+celular_detectado_*.jpg
+celular_detectado_*.jpeg
+
+# Test and lint caches
+.pytest_cache/
+.ruff_cache/
+.coverage

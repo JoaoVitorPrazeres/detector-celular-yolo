@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101513">
+    <meta
+      name="description"
+      content="Acompanhe a detecção de celulares e as imagens capturadas."
+    >
+    <title>Sentinela — Detector de celulares</title>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Sentinela, página inicial">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-copy">
+          <strong>sentinela</strong>
+          <span>VISÃO COMPUTACIONAL</span>
+        </span>
+      </a>
+      <div class="topbar-meta">
+        <span class="system-indicator" aria-hidden="true"></span>
+        <span id="connection-label">Conectando</span>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <time id="clock" aria-label="Horário local">--:--:--</time>
+      </div>
+    </header>
+
+    <main id="conteudo" class="page-shell">
+      <section class="page-heading" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">CENTRAL DE MONITORAMENTO <span> / </span> CÂMERA 01</p>
+          <h1 id="page-title">Detector de celulares</h1>
+          <p class="page-description">
+            Acompanhe a câmera ao vivo e revise as capturas recentes.
+          </p>
+        </div>
+        <div class="status-card">
+          <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+          <div>
+            <span class="status-caption">SISTEMA</span>
+            <strong id="status-label">Verificando</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="monitor-layout" aria-label="Monitoramento ao vivo">
+        <article class="panel video-panel" aria-labelledby="video-title">
+          <div class="panel-heading">
+            <div class="panel-title-group">
+              <span class="live-marker" aria-hidden="true"></span>
+              <div>
+                <h2 id="video-title">Transmissão ao vivo</h2>
+                <p>Câmera local · detecção YOLO</p>
+              </div>
+            </div>
+            <span id="stream-badge" class="stream-badge">AGUARDANDO</span>
+          </div>
+
+          <div class="video-frame" id="video-frame">
+            <img
+              id="live-video"
+              src="/video"
+              alt="Vídeo ao vivo da câmera com marcações de celulares detectados"
+              width="1280"
+              height="720"
+              fetchpriority="high"
+            >
+            <div class="video-placeholder" id="video-placeholder" aria-live="polite">
+              <span class="camera-icon" aria-hidden="true">
+                <svg viewBox="0 0 48 48" fill="none">
+                  <rect x="5" y="12" width="27" height="24" rx="4"></rect>
+                  <path d="m32 20 11-6v20l-11-6"></path>
+                  <path d="M15 12 18 8h8l3 4"></path>
+                </svg>
+              </span>
+              <strong>Inicie a detecção para visualizar a câmera</strong>
+              <span>O vídeo aparecerá aqui quando a fonte estiver ativa.</span>
+            </div>
+            <span class="video-corner video-corner-tl" aria-hidden="true"></span>
+            <span class="video-corner video-corner-tr" aria-hidden="true"></span>
+            <span class="video-corner video-corner-bl" aria-hidden="true"></span>
+            <span class="video-corner video-corner-br" aria-hidden="true"></span>
+          </div>
+
+          <div class="video-footer">
+            <div class="video-source">
+              <span class="source-indicator" aria-hidden="true"></span>
+              <span>FONTE PRINCIPAL</span>
+              <strong>Webcam</strong>
+            </div>
+            <div class="video-actions">
+              <button id="start-button" class="button button-start" type="button">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5-7-4.5Z"></path></svg>
+                Iniciar detecção
+              </button>
+              <button id="stop-button" class="button button-stop" type="button" disabled>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"></rect></svg>
+                Parar
+              </button>
+            </div>
+          </div>
+        </article>
+
+        <aside class="metrics-column" aria-label="Indicadores">
+          <article class="panel metric-card">
+            <div class="metric-heading">
+              <span class="metric-icon metric-icon-fps" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M13 2 4 14h7l-1 8 10-13h-7l1-7Z"></path></svg>
+              </span>
+              <span>DESEMPENHO</span>
+            </div>
+            <p class="metric-value"><span id="fps-value">0.0</span><small>FPS</small></p>
+            <p class="metric-note">Quadros processados por segundo</p>
+            <div class="metric-rule"><span id="fps-bar"></span></div>
+          </article>
+
+          <article class="panel metric-card">
+            <div class="metric-heading">
+              <span class="metric-icon metric-icon-detection" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              </span>
+              <span>ÚLTIMA DETECÇÃO</span>
+            </div>
+            <p class="metric-time" id="last-detection">Nenhuma detecção</p>
+            <p class="metric-note">Horário da captura mais recente</p>
+          </article>
+
+          <article class="panel info-card">
+            <span class="info-accent" aria-hidden="true"></span>
+            <p>PRIVACIDADE LOCAL</p>
+            <span>Vídeo e imagens permanecem no seu ambiente.</span>
+          </article>
+        </aside>
+      </section>
+
+      <section class="gallery-section" aria-labelledby="gallery-title">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">ARQUIVO LOCAL <span> / </span> EVENTOS</p>
+            <h2 id="gallery-title">Capturas recentes <span id="image-count" class="count-badge">0</span></h2>
+          </div>
+          <button id="refresh-button" class="button button-refresh" type="button">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 9.2A6.6 6.6 0 0 0 4.7 6.3L3 8M3 8V4.5M3 8h3.5M3.5 10.8a6.6 6.6 0 0 0 11.8 2.9l1.7-1.7m0 0v3.5m0-3.5h-3.5"></path></svg>
+            Atualizar galeria
+          </button>
+        </div>
+
+        <p id="gallery-message" class="gallery-message" aria-live="polite">
+          Carregando capturas…
+        </p>
+        <div id="gallery-grid" class="gallery-grid" aria-busy="true"></div>
+        <div class="gallery-pagination">
+          <span id="page-label">Página 1</span>
+          <div class="pagination-actions">
+            <button id="previous-page" class="button button-page" type="button" disabled>Anterior</button>
+            <button id="next-page" class="button button-page" type="button" disabled>Próxima</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+    </main>
+
+    <footer class="footer">
+      <span>SENTINELA <span class="footer-dot">·</span> MONITORAMENTO LOCAL</span>
+      <span>As capturas são armazenadas no diretório configurado.</span>
+    </footer>
+  </body>
+</html>

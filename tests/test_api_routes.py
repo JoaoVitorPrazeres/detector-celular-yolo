@@ -1,0 +1,335 @@
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.application import create_app
+from app.api.runtime import ApiRuntime
+from app.core.config import Settings
+from app.domain.entities import DetectionStatus
+from app.domain.interfaces import ImageRepository
+from app.infrastructure.image_repository import FileSystemImageRepository
+from app.services.detection_service import DetectionService
+from app.services.frame_publisher import FramePublisher
+
+
+class FakeDetectionService:
+    def __init__(self) -> None:
+        self.running = False
+        self.error: str | None = None
+        self.stop_calls = 0
+
+    def start(self) -> bool:
+        if self.running:
+            return False
+        self.running = True
+        return True
+
+    def stop(self) -> bool:
+        self.stop_calls += 1
+        was_running = self.running
+        self.running = False
+        return was_running
+
+    def status(self) -> DetectionStatus:
+        return DetectionStatus(
+            running=self.running,
+            fps=12.5,
+            last_detection_at=datetime(2026, 1, 2, tzinfo=UTC),
+            error=self.error,
+        )
+
+
+class FailingStartService(FakeDetectionService):
+    def start(self) -> bool:
+        raise RuntimeError("camera unavailable")
+
+
+@pytest.fixture
+def api_client(tmp_path: Path) -> Iterator[tuple[TestClient, FakeDetectionService]]:
+    service = FakeDetectionService()
+    publisher = FramePublisher()
+    repository = FileSystemImageRepository(tmp_path)
+    runtime = ApiRuntime(
+        cast(DetectionService, service),
+        cast(ImageRepository, repository),
+        publisher,
+    )
+    app = create_app(
+        Settings(
+            auth_username="operator",
+            auth_password="correct horse",
+            image_directory=tmp_path,
+        ),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+    with TestClient(app) as client:
+        client.auth = ("operator", "correct horse")
+        yield client, service
+
+
+def test_routes_require_basic_auth(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/api/status")
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Basic"
+
+
+def test_dashboard_and_static_assets_are_served_with_authentication(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, _ = api_client
+
+    dashboard = client.get("/")
+    stylesheet = client.get("/static/app.css")
+    script = client.get("/static/app.js")
+    unknown_asset = client.get("/static/unknown.js")
+
+    assert dashboard.status_code == 200
+    assert "Sentinela" in dashboard.text
+    assert stylesheet.status_code == 200
+    assert "prefers-reduced-motion" in stylesheet.text
+    assert script.status_code == 200
+    assert "refreshGallery" in script.text
+    assert unknown_asset.status_code == 404
+
+
+def test_dashboard_requires_basic_auth(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    assert response.status_code == 401
+
+
+def test_routes_reject_invalid_basic_auth(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, _ = api_client
+
+    response = client.get("/api/status", auth=("operator", "wrong"))
+
+    assert response.status_code == 401
+
+
+def test_application_requires_auth_configuration(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with (
+        pytest.raises(RuntimeError, match="AUTH_USERNAME e AUTH_PASSWORD"),
+        TestClient(app),
+    ):
+        pass
+
+
+def test_generated_docs_are_disabled(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        client.auth = ("operator", "secret")
+        response = client.get("/docs")
+
+    assert response.status_code == 404
+
+
+def test_status_endpoint_returns_detection_state(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, _ = api_client
+
+    response = client.get("/api/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "running": False,
+        "fps": 12.5,
+        "last_detection_at": "2026-01-02T00:00:00Z",
+        "error": None,
+    }
+
+
+def test_start_and_stop_endpoints_are_idempotent(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, service = api_client
+
+    first_start = client.post("/api/iniciar")
+    second_start = client.post("/api/iniciar")
+    first_stop = client.post("/api/parar")
+    second_stop = client.post("/api/parar")
+
+    assert first_start.json() == {"running": True, "changed": True}
+    assert second_start.json() == {"running": True, "changed": False}
+    assert first_stop.json() == {"running": False, "changed": True}
+    assert second_stop.json() == {"running": False, "changed": False}
+    assert service.stop_calls == 2
+
+
+def test_start_endpoint_reports_camera_failure(
+    tmp_path: Path,
+) -> None:
+    service = FailingStartService()
+    runtime = ApiRuntime(
+        cast(DetectionService, service),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        client.auth = ("operator", "secret")
+        response = client.post("/api/iniciar")
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "camera unavailable"}
+
+
+def test_image_listing_and_serving(tmp_path: Path) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    repository.save("capture.jpg", b"jpeg-bytes", datetime(2026, 1, 1, tzinfo=UTC))
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        cast(ImageRepository, repository),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        client.auth = ("operator", "secret")
+        listing = client.get("/api/imagens?offset=0&limit=5")
+        image = client.get("/imagens/capture.jpg")
+        missing = client.get("/imagens/missing.jpg")
+
+    assert listing.status_code == 200
+    assert listing.json()["items"][0]["name"] == "capture.jpg"
+    assert listing.json()["items"][0]["size_bytes"] == 10
+    assert image.status_code == 200
+    assert image.headers["content-type"] == "image/jpeg"
+    assert image.content == b"jpeg-bytes"
+    assert missing.status_code == 404
+
+
+def test_image_endpoint_rejects_traversal(tmp_path: Path) -> None:
+    outside = tmp_path / "secret.jpg"
+    outside.write_bytes(b"not for serving")
+    repository = FileSystemImageRepository(tmp_path / "images")
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        repository,
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        client.auth = ("operator", "secret")
+        response = client.get("/imagens/..", follow_redirects=False)
+        encoded_response = client.get("/imagens/%2e%2e%2Fsecret.jpg")
+
+    assert response.status_code in {200, 307, 400, 404}
+    assert response.content != b"not for serving"
+    assert encoded_response.status_code in {400, 404}
+
+
+def test_gallery_rejects_invalid_pagination(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, _ = api_client
+
+    response = client.get("/api/imagens?offset=-1")
+
+    assert response.status_code == 422
+
+
+def test_video_endpoint_streams_published_mjpeg_frame(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, _ = api_client
+    runtime = client.app.state.runtime
+    runtime.frame_publisher.publish(b"fake-jpeg")
+
+    with client.stream("GET", "/video") as response:
+        first_chunk = next(response.iter_raw())
+
+    assert response.status_code == 200
+    assert "multipart/x-mixed-replace" in response.headers["content-type"]
+    assert b"--frame\r\n" in first_chunk
+    assert b"Content-Type: image/jpeg" in first_chunk
+    assert b"fake-jpeg" in first_chunk
+
+
+def test_lifespan_stops_detection_service(tmp_path: Path) -> None:
+    service = FakeDetectionService()
+    runtime = ApiRuntime(
+        cast(DetectionService, service),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        client.auth = ("operator", "secret")
+        assert service.stop_calls == 0
+
+    assert service.stop_calls == 1
+
+
+def test_status_includes_worker_error(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, service = api_client
+    service.error = "inference failed"
+
+    response = client.get("/api/status")
+
+    assert response.json()["error"] == "inference failed"
