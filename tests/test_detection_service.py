@@ -66,9 +66,15 @@ class FakeImageRepository:
 
     def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
         self.saved.append((name, image_data, captured_at))
-        return StoredImage(name, captured_at, len(image_data))
+        return StoredImage(name, captured_at, len(image_data), name)
 
-    def list_images(self, offset: int, limit: int) -> list[StoredImage]:
+    def list_images(
+        self,
+        offset: int,
+        limit: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[StoredImage]:
         return []
 
     def read(self, name: str) -> bytes | None:

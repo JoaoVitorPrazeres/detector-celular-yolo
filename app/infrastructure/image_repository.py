@@ -15,55 +15,94 @@ class FileSystemImageRepository:
         self._directory.mkdir(parents=True, exist_ok=True)
 
     def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
-        path = self._image_path(name)
+        relative_path = (Path(captured_at.strftime("%Y/%m/%d")) / name).as_posix()
+        path = self._image_path(relative_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             raise FileExistsError(f"A imagem já existe: {name}")
 
         path.write_bytes(image_data)
-        return StoredImage(name, captured_at, len(image_data))
+        return StoredImage(name, captured_at, len(image_data), relative_path)
 
-    def list_images(self, offset: int, limit: int) -> list[StoredImage]:
+    def list_images(
+        self,
+        offset: int,
+        limit: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[StoredImage]:
         if offset < 0:
             raise ValueError("offset deve ser maior ou igual a zero.")
         if limit < 1:
             raise ValueError("limit deve ser maior que zero.")
+        if start is not None and start.utcoffset() is None:
+            raise ValueError("A data inicial precisa incluir o fuso horário.")
+        if end is not None and end.utcoffset() is None:
+            raise ValueError("A data final precisa incluir o fuso horário.")
+        if start is not None and end is not None and start >= end:
+            raise ValueError("A data inicial deve ser anterior à data final.")
 
         images = [
             self._metadata(path)
-            for path in self._directory.iterdir()
+            for path in self._directory.rglob("*")
             if self._is_safe_image(path)
         ]
         images.sort(key=lambda image: image.captured_at, reverse=True)
+        if start is not None:
+            images = [image for image in images if image.captured_at >= start]
+        if end is not None:
+            images = [image for image in images if image.captured_at < end]
         return images[offset : offset + limit]
 
-    def read(self, name: str) -> bytes | None:
-        path = self._image_path(name)
+    def read(self, relative_path: str) -> bytes | None:
+        path = self._image_path(relative_path)
         if not path.is_file():
             return None
         return path.read_bytes()
 
-    def _image_path(self, name: str) -> Path:
+    def _image_path(self, relative_path: str) -> Path:
+        if not relative_path or "\\" in relative_path:
+            raise ValueError("Nome de imagem inválido.")
+
+        parts = relative_path.split("/")
         if (
-            not name
-            or name in {".", ".."}
-            or "/" in name
-            or "\\" in name
-            or Path(name).name != name
-            or Path(name).suffix.lower() not in self._ALLOWED_SUFFIXES
+            any(part in {"", ".", ".."} for part in parts)
+            or len(parts) not in {1, 4}
+            or Path(parts[-1]).name != parts[-1]
+            or Path(parts[-1]).suffix.lower() not in self._ALLOWED_SUFFIXES
         ):
             raise ValueError("Nome de imagem inválido.")
 
-        path = self._directory / name
-        if path.resolve().parent != self._directory:
+        if len(parts) == 4:
+            year, month, day = parts[:3]
+            if (
+                len(year) != 4
+                or len(month) != 2
+                or len(day) != 2
+                or not year.isdecimal()
+                or not month.isdecimal()
+                or not day.isdecimal()
+            ):
+                raise ValueError("Caminho de imagem inválido.")
+            try:
+                datetime.strptime("/".join(parts[:3]), "%Y/%m/%d")
+            except ValueError as error:
+                raise ValueError("Caminho de imagem inválido.") from error
+
+        path = self._directory.joinpath(*parts)
+        if not path.resolve().is_relative_to(self._directory):
             raise ValueError("A imagem deve estar dentro do diretório configurado.")
         return path
 
     def _is_safe_image(self, path: Path) -> bool:
-        return (
-            path.suffix.lower() in self._ALLOWED_SUFFIXES
-            and path.is_file()
-            and path.resolve().parent == self._directory
-        )
+        if not path.is_file():
+            return False
+        try:
+            relative_path = path.relative_to(self._directory).as_posix()
+            self._image_path(relative_path)
+        except ValueError:
+            return False
+        return True
 
     def _metadata(self, path: Path) -> StoredImage:
         stat = path.stat()
@@ -71,4 +110,5 @@ class FileSystemImageRepository:
             name=path.name,
             captured_at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
             size_bytes=stat.st_size,
+            relative_path=path.relative_to(self._directory).as_posix(),
         )

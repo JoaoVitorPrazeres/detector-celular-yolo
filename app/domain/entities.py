@@ -22,6 +22,7 @@ class StoredImage:
     name: str
     captured_at: datetime
     size_bytes: int
+    relative_path: str
 
 
 @dataclass(frozen=True)

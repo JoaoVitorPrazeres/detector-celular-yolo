@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 class ImageItem(BaseModel):
     name: str
+    path: str
     captured_at: datetime
     size_bytes: int
 

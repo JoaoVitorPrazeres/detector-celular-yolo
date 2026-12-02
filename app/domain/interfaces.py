@@ -41,8 +41,14 @@ class ImageRepository(Protocol):
     def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
         """Store image bytes and return their metadata."""
 
-    def list_images(self, offset: int, limit: int) -> Sequence[StoredImage]:
+    def list_images(
+        self,
+        offset: int,
+        limit: int,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> Sequence[StoredImage]:
         """Return image metadata, newest first, for a page."""
 
-    def read(self, name: str) -> bytes | None:
+    def read(self, relative_path: str) -> bytes | None:
         """Return image bytes, or None when the image does not exist."""
