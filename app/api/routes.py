@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.api.dependencies import AuthenticatedUser, RuntimeDependency
 from app.api.runtime import ApiRuntime
@@ -16,6 +16,22 @@ from app.api.schemas import (
 )
 
 router = APIRouter()
+_STATIC_DIRECTORY = Path(__file__).resolve().parents[1] / "static"
+
+
+@router.get("/", include_in_schema=False)
+def home(_user: AuthenticatedUser) -> FileResponse:
+    return FileResponse(_STATIC_DIRECTORY / "index.html")
+
+
+@router.get("/static/{filename}", include_in_schema=False)
+def static_asset(filename: str, _user: AuthenticatedUser) -> FileResponse:
+    if filename not in {"app.css", "app.js"}:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Arquivo estático não encontrado.",
+        )
+    return FileResponse(_STATIC_DIRECTORY / filename)
 
 
 @router.get(

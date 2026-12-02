@@ -173,6 +173,7 @@ class DetectionService:
         except Exception as error:
             with self._state_lock:
                 self._last_error = str(error)
+                self._running = False
             self._logger.exception("A thread de detecção falhou")
             if not startup_signaled:
                 self._startup_event.set()

@@ -89,6 +89,42 @@ def test_routes_require_basic_auth(tmp_path: Path) -> None:
     assert response.headers["www-authenticate"] == "Basic"
 
 
+def test_dashboard_and_static_assets_are_served_with_authentication(
+    api_client: tuple[TestClient, FakeDetectionService],
+) -> None:
+    client, _ = api_client
+
+    dashboard = client.get("/")
+    stylesheet = client.get("/static/app.css")
+    script = client.get("/static/app.js")
+    unknown_asset = client.get("/static/unknown.js")
+
+    assert dashboard.status_code == 200
+    assert "Sentinela" in dashboard.text
+    assert stylesheet.status_code == 200
+    assert "prefers-reduced-motion" in stylesheet.text
+    assert script.status_code == 200
+    assert "refreshGallery" in script.text
+    assert unknown_asset.status_code == 404
+
+
+def test_dashboard_requires_basic_auth(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/")
+
+    assert response.status_code == 401
+
+
 def test_routes_reject_invalid_basic_auth(
     api_client: tuple[TestClient, FakeDetectionService],
 ) -> None:
@@ -234,10 +270,11 @@ def test_image_endpoint_rejects_traversal(tmp_path: Path) -> None:
 
     with TestClient(app) as client:
         client.auth = ("operator", "secret")
-        response = client.get("/imagens/..")
+        response = client.get("/imagens/..", follow_redirects=False)
         encoded_response = client.get("/imagens/%2e%2e%2Fsecret.jpg")
 
-    assert response.status_code in {400, 404}
+    assert response.status_code in {200, 307, 400, 404}
+    assert response.content != b"not for serving"
     assert encoded_response.status_code in {400, 404}
 
 
