@@ -2,3 +2,6 @@ opencv-python==5.1.0.95
 ultralytics==8.4.225
 smbprotocol==1.17.0
 python-dotenv==1.2.4
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+pydantic-settings==2.16.3
