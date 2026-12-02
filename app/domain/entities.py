@@ -31,3 +31,4 @@ class DetectionStatus:
     running: bool
     fps: float
     last_detection_at: datetime | None
+    error: str | None = None
