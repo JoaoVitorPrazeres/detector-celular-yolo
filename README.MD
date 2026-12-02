@@ -36,31 +36,72 @@ um painel web para acompanhar a câmera ao vivo e consultar as capturas.
 - Uma webcam, um arquivo de vídeo ou uma câmera RTSP acessível.
 - Pesos YOLO compatíveis. O caminho padrão é `models/yolo11n.pt`.
 
-## Instalação
+## Instalação completa
 
-Crie e ative um ambiente virtual e instale as dependências:
+Os passos abaixo preparam a aplicação web em Linux/macOS, partindo de um clone
+novo. No Windows, use o comando de ativação indicado na etapa 2.
+
+1. Clone o repositório e entre na pasta:
+
+```bash
+git clone https://github.com/JoaoVitorPrazeres/detector-celular-yolo.git
+cd detector-celular-yolo
+```
+
+2. Crie e ative um ambiente virtual:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
 ```
 
-No Windows, ative o ambiente com:
+No Windows:
 
 ```powershell
 .venv\Scripts\activate
 ```
 
-Crie o arquivo de configuração local a partir do exemplo:
+3. Instale as dependências:
 
 ```bash
+pip install -r requirements.txt
+```
+
+4. Crie o diretório do modelo e o diretório para as capturas, depois copie o
+   arquivo de configuração de exemplo:
+
+```bash
+mkdir -p models capturas
 cp .env.example .env
 ```
 
-Edite `.env` e defina `AUTH_USERNAME` e `AUTH_PASSWORD` com credenciais
-próprias antes de iniciar o servidor. Não compartilhe o `.env` nem use senhas
-fracas.
+Edite o `.env` criado e altere os valores correspondentes abaixo, mantendo as
+demais configurações do exemplo. Para uma instalação local, use um diretório de
+capturas dentro do projeto e defina suas próprias credenciais:
+
+```dotenv
+CAMERA_SOURCE=0
+MODEL_PATH=models/yolo11n.pt
+IMAGE_DIRECTORY=./capturas
+AUTH_USERNAME=operador
+AUTH_PASSWORD=troque-por-uma-senha-forte
+```
+
+`CAMERA_SOURCE=0` seleciona a primeira webcam. Para usar um arquivo de vídeo,
+informe seu caminho; para uma câmera de rede, use a URL RTSP. O diretório
+configurado em `IMAGE_DIRECTORY` precisa ser gravável pelo usuário que executa
+a aplicação. Não compartilhe o `.env` nem use senhas fracas.
+
+5. Baixe os pesos YOLOv11n para o caminho configurado. O comando usa o
+   download automático do Ultralytics e requer acesso à internet na primeira
+   execução:
+
+```bash
+python -c 'from ultralytics import YOLO; YOLO("yolo11n.pt").save("models/yolo11n.pt")'
+```
+
+Depois que o modelo estiver salvo localmente, a aplicação pode carregá-lo sem
+baixá-lo novamente.
 
 ## Executar a aplicação web
 
