@@ -1,4 +1,4 @@
-opencv-python
-ultralytics
-smbprotocol
-python-dotenv
+opencv-python==5.1.0.95
+ultralytics==8.4.225
+smbprotocol==1.17.0
+python-dotenv==1.2.4
