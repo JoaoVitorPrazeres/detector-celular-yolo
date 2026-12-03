@@ -23,6 +23,14 @@ from app.services.frame_publisher import FramePublisher
 CameraFactory = Callable[[CameraConfig], ManagedCamera]
 
 
+class CameraNotEditableError(PermissionError):
+    """Raised when an environment-defined camera is managed through the UI."""
+
+
+class CameraActiveError(RuntimeError):
+    """Raised when editing or removing a camera that is still running."""
+
+
 @dataclass(frozen=True)
 class ApiRuntime:
     service: DetectionService
@@ -70,6 +78,100 @@ class ApiRuntime:
                         ) from rollback_error
                 raise
             return camera
+
+    def update_camera(self, config: CameraConfig) -> ManagedCamera:
+        """Update a dashboard camera's source without exposing it through the API."""
+        if (
+            self.camera_manager is None
+            or self.camera_factory is None
+            or self.camera_config_repository is None
+        ):
+            raise RuntimeError("A edição de câmeras não está disponível.")
+
+        with self._camera_add_lock:
+            existing = self.camera_manager.get_camera(config.id)
+            if existing is None:
+                raise KeyError(config.id)
+            if not any(
+                saved.id == config.id
+                for saved in self.camera_config_repository.load()
+            ):
+                raise CameraNotEditableError(
+                    "Somente câmeras cadastradas pela interface podem ser editadas."
+                )
+            if existing.service.status().running:
+                raise CameraActiveError("Pare a câmera antes de editar sua conexão.")
+
+            replacement = self.camera_factory(config)
+            self.camera_config_repository.update(config)
+            try:
+                self.camera_manager.replace_camera(config.id, replacement)
+            except (KeyError, RuntimeError, ValueError) as error:
+                try:
+                    self.camera_config_repository.update(existing.config)
+                except (OSError, RuntimeError, ValueError) as rollback_error:
+                    raise RuntimeError(
+                        "Não foi possível reverter a configuração da câmera."
+                    ) from rollback_error
+                raise error
+            return replacement
+
+    def remove_camera(self, camera_id: str) -> ManagedCamera:
+        """Remove a stopped dashboard camera from runtime and persistent config."""
+        if self.camera_manager is None or self.camera_config_repository is None:
+            raise RuntimeError("A remoção de câmeras não está disponível.")
+
+        with self._camera_add_lock:
+            existing = self.camera_manager.get_camera(camera_id)
+            if existing is None:
+                raise KeyError(camera_id)
+            if not any(
+                saved.id == camera_id
+                for saved in self.camera_config_repository.load()
+            ):
+                raise CameraNotEditableError(
+                    "Somente câmeras cadastradas pela interface podem ser removidas."
+                )
+            if existing.service.status().running:
+                raise CameraActiveError("Pare a câmera antes de removê-la.")
+
+            removed = self.camera_manager.remove_camera(camera_id)
+            if removed is None:
+                raise KeyError(camera_id)
+            try:
+                self.camera_config_repository.remove(camera_id)
+            except (OSError, RuntimeError, ValueError) as error:
+                try:
+                    self.camera_manager.add_camera(removed)
+                except DuplicateCameraError as rollback_error:
+                    raise RuntimeError(
+                        "Não foi possível reverter a remoção da câmera."
+                    ) from rollback_error
+                raise RuntimeError(
+                    "Não foi possível remover a configuração da câmera."
+                ) from error
+            return removed
+
+    def start_camera(self, camera_id: str) -> bool:
+        """Start a camera under the same lock used by camera management."""
+        with self._camera_add_lock:
+            if self.camera_manager is None:
+                raise RuntimeError("O gerenciamento de câmeras não está disponível.")
+            return self.camera_manager.start_camera(camera_id)
+
+    def stop_camera(self, camera_id: str) -> bool:
+        """Stop a camera under the same lock used by camera management."""
+        with self._camera_add_lock:
+            if self.camera_manager is None:
+                raise RuntimeError("O gerenciamento de câmeras não está disponível.")
+            return self.camera_manager.stop_camera(camera_id)
+
+    def is_dashboard_camera(self, camera_id: str) -> bool:
+        """Whether the camera is owned by the private dashboard configuration."""
+        repository = self.camera_config_repository
+        return repository is not None and any(
+            saved.id == camera_id for saved in repository.load()
+        )
 
 
 def build_runtime(settings: Settings, logger: Logger | None = None) -> ApiRuntime:

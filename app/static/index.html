@@ -62,15 +62,15 @@
         <form id="camera-form" class="panel camera-form" hidden>
           <div class="camera-form-heading">
             <div>
-              <h3>Adicionar uma câmera</h3>
-              <p>As configurações serão salvas neste servidor.</p>
+              <h3 id="camera-form-title">Adicionar uma câmera</h3>
+              <p id="camera-form-description">As configurações serão salvas neste servidor.</p>
             </div>
             <button id="add-camera-cancel" class="button button-page" type="button">
               Cancelar
             </button>
           </div>
           <div class="camera-form-fields">
-            <label class="camera-form-field">
+            <label id="camera-id-field" class="camera-form-field">
               <span>Nome</span>
               <input
                 id="camera-name"
@@ -96,6 +96,7 @@
             <label class="camera-form-field">
               <span>Tipo de conexão</span>
               <select id="camera-source-type" name="source_type">
+                <option value="keep" hidden>Manter conexão atual</option>
                 <option value="usb">USB conectada ao servidor</option>
                 <option value="rtsp">Câmera de rede (RTSP)</option>
               </select>
@@ -129,7 +130,7 @@
             </label>
           </div>
           <div class="camera-form-actions">
-            <p>Depois de cadastrar, inicie a câmera no cartão correspondente.</p>
+            <p id="camera-form-hint">Depois de cadastrar, inicie a câmera no cartão correspondente.</p>
             <button id="camera-form-submit" class="button button-start" type="submit">
               Salvar câmera
             </button>

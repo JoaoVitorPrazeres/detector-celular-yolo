@@ -10,10 +10,14 @@ const elements = {
   cameraGrid: document.querySelector("#camera-grid"),
   addCameraOpen: document.querySelector("#add-camera-open"),
   cameraForm: document.querySelector("#camera-form"),
+  cameraFormTitle: document.querySelector("#camera-form-title"),
+  cameraFormDescription: document.querySelector("#camera-form-description"),
+  cameraFormHint: document.querySelector("#camera-form-hint"),
   cameraFormCancel: document.querySelector("#add-camera-cancel"),
   cameraFormSubmit: document.querySelector("#camera-form-submit"),
   cameraName: document.querySelector("#camera-name"),
   cameraId: document.querySelector("#camera-id"),
+  cameraIdField: document.querySelector("#camera-id-field"),
   cameraSourceType: document.querySelector("#camera-source-type"),
   cameraUsbFields: document.querySelector("#camera-usb-fields"),
   cameraUsbIndex: document.querySelector("#camera-usb-index"),
@@ -36,6 +40,7 @@ const elements = {
 let cameras = [];
 let cameraCards = new Map();
 let selectedCameraId = null;
+let editingCameraId = null;
 let currentOffset = 0;
 let totalImages = 0;
 let notificationTimer;
@@ -178,9 +183,30 @@ function createCameraCard(camera) {
   stopButton.dataset.action = "stop";
   stopButton.disabled = true;
   stopButton.addEventListener("click", () => controlCamera(camera.id, "stop"));
+
   footer.append(previewButton, startButton, stopButton);
 
-  article.append(heading, videoFrame, metrics, footer);
+  const management = makeElement("div", "camera-management");
+  management.dataset.role = "management";
+  const managementActions = makeElement("div", "camera-management-actions");
+  const editButton = makeElement("button", "button button-page", "Editar");
+  editButton.type = "button";
+  editButton.dataset.action = "edit";
+  editButton.addEventListener("click", () => openCameraForm(camera.id));
+  const removeButton = makeElement("button", "button button-stop", "Remover");
+  removeButton.type = "button";
+  removeButton.dataset.action = "remove";
+  removeButton.addEventListener("click", () => removeCamera(camera.id));
+  managementActions.append(editButton, removeButton);
+  const managementHint = makeElement(
+    "p",
+    "camera-management-hint",
+    "Pare a câmera para editar ou remover.",
+  );
+  managementHint.hidden = true;
+  management.append(managementActions, managementHint);
+
+  article.append(heading, videoFrame, metrics, footer, management);
   cameraCards.set(camera.id, article);
   return article;
 }
@@ -222,12 +248,17 @@ function updateCameraCard(camera) {
   const preview = card.querySelector('[data-action="preview"]');
   const start = card.querySelector('[data-action="start"]');
   const stop = card.querySelector('[data-action="stop"]');
+  const management = card.querySelector('[data-role="management"]');
+  const edit = card.querySelector('[data-action="edit"]');
+  const remove = card.querySelector('[data-action="remove"]');
   const frame = card.querySelector(".camera-video-frame");
   const image = card.querySelector(".camera-stream");
   const placeholderTitle = card.querySelector(".camera-placeholder-title");
   const placeholderCopy = card.querySelector(".camera-placeholder-copy");
   const error = card.querySelector('[data-role="error"]');
 
+  card.querySelector(".camera-name").textContent = camera.name;
+  image.alt = `Transmissão da câmera ${camera.name} com marcações de celulares`;
   status.textContent = running
     ? camera.error
       ? "RECONECTANDO"
@@ -241,6 +272,11 @@ function updateCameraCard(camera) {
   preview.setAttribute("aria-pressed", String(selected));
   start.disabled = running;
   stop.disabled = !running;
+  management.hidden = !camera.editable;
+  edit.disabled = running;
+  remove.disabled = running;
+  card.querySelector(".camera-management-hint").hidden =
+    !camera.editable || !running;
   card.querySelector(".camera-fps").textContent = Number(camera.fps).toFixed(1);
   card.querySelector('[data-role="last-detection"]').textContent = camera.last_detection_at
     ? new Intl.DateTimeFormat("pt-BR", {
@@ -351,14 +387,40 @@ async function controlCamera(cameraId, action) {
 }
 
 function updateCameraSourceFields() {
-  const isUsb = elements.cameraSourceType.value === "usb";
+  const sourceType = elements.cameraSourceType.value;
+  const isUsb = sourceType === "usb";
+  const isRtsp = sourceType === "rtsp";
   elements.cameraUsbFields.hidden = !isUsb;
-  elements.cameraRtspFields.hidden = isUsb;
+  elements.cameraRtspFields.hidden = !isRtsp;
   elements.cameraUsbIndex.required = isUsb;
-  elements.cameraRtspUrl.required = !isUsb;
+  elements.cameraRtspUrl.required = isRtsp;
 }
 
-function openCameraForm() {
+function openCameraForm(cameraId = null) {
+  elements.cameraForm.reset();
+  editingCameraId = cameraId;
+  const camera = cameras.find((item) => item.id === cameraId);
+  elements.cameraFormTitle.textContent = camera
+    ? `Editar ${camera.name}`
+    : "Adicionar uma câmera";
+  elements.cameraFormDescription.textContent = camera
+    ? "A URL RTSP atual não é exibida. Informe uma nova URL somente para trocá-la."
+    : "As configurações serão salvas neste servidor.";
+  elements.cameraFormHint.textContent = camera
+    ? "O ID da câmera não pode ser alterado."
+    : "Depois de cadastrar, inicie a câmera no cartão correspondente.";
+  elements.cameraFormSubmit.textContent = camera ? "Salvar alterações" : "Salvar câmera";
+  elements.cameraIdField.hidden = Boolean(camera);
+  if (camera) {
+    elements.cameraName.value = camera.name;
+    elements.cameraId.value = camera.id;
+    elements.cameraSourceType.value = "keep";
+    elements.cameraSourceType.querySelector('[value="keep"]').hidden = false;
+  } else {
+    elements.cameraSourceType.value = "usb";
+    elements.cameraSourceType.querySelector('[value="keep"]').hidden = true;
+  }
+  updateCameraSourceFields();
   elements.cameraForm.hidden = false;
   elements.cameraName.focus();
 }
@@ -366,6 +428,14 @@ function openCameraForm() {
 function closeCameraForm() {
   elements.cameraForm.reset();
   elements.cameraForm.hidden = true;
+  editingCameraId = null;
+  elements.cameraFormTitle.textContent = "Adicionar uma câmera";
+  elements.cameraFormDescription.textContent = "As configurações serão salvas neste servidor.";
+  elements.cameraFormHint.textContent = "Depois de cadastrar, inicie a câmera no cartão correspondente.";
+  elements.cameraFormSubmit.textContent = "Salvar câmera";
+  elements.cameraIdField.hidden = false;
+  elements.cameraSourceType.querySelector('[value="keep"]').hidden = true;
+  elements.cameraSourceType.value = "usb";
   updateCameraSourceFields();
 }
 
@@ -374,33 +444,72 @@ async function addCamera(event) {
   if (!elements.cameraForm.reportValidity()) return;
 
   const sourceType = elements.cameraSourceType.value;
-  const payload = {
-    id: elements.cameraId.value.trim(),
-    name: elements.cameraName.value.trim(),
-    source_type: sourceType,
-  };
-  if (sourceType === "usb") {
-    payload.usb_index = Number(elements.cameraUsbIndex.value);
-  } else {
-    payload.rtsp_url = elements.cameraRtspUrl.value.trim();
+  const payload = { name: elements.cameraName.value.trim() };
+  if (!editingCameraId) payload.id = elements.cameraId.value.trim();
+  if (sourceType !== "keep") {
+    payload.source_type = sourceType;
+    if (sourceType === "usb") {
+      payload.usb_index = Number(elements.cameraUsbIndex.value);
+    } else {
+      payload.rtsp_url = elements.cameraRtspUrl.value.trim();
+    }
   }
 
   elements.cameraFormSubmit.disabled = true;
   elements.cameraFormSubmit.setAttribute("aria-busy", "true");
   try {
-    await request("/api/cameras", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
+    await request(
+      editingCameraId
+        ? `/api/cameras/${encodeURIComponent(editingCameraId)}`
+        : "/api/cameras",
+      {
+        method: editingCameraId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+    const wasEditing = Boolean(editingCameraId);
     closeCameraForm();
-    showNotice("Câmera cadastrada. Inicie-a pelo cartão para começar.");
+    showNotice(
+      wasEditing
+        ? "Câmera atualizada com sucesso."
+        : "Câmera cadastrada. Inicie-a pelo cartão para começar.",
+    );
     await refreshCameras();
   } catch (error) {
-    showNotice(`Não foi possível cadastrar a câmera: ${error.message}`, true);
+    showNotice(
+      `Não foi possível ${editingCameraId ? "atualizar" : "cadastrar"} a câmera: ${error.message}`,
+      true,
+    );
   } finally {
     elements.cameraFormSubmit.disabled = false;
     elements.cameraFormSubmit.removeAttribute("aria-busy");
+  }
+}
+
+async function removeCamera(cameraId) {
+  const camera = cameras.find((item) => item.id === cameraId);
+  if (!camera || !window.confirm(`Remover a câmera "${camera.name}"?`)) return;
+
+  const button = cameraCards
+    .get(cameraId)
+    ?.querySelector('[data-action="remove"]');
+  if (button) {
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+  }
+  try {
+    await request(`/api/cameras/${encodeURIComponent(cameraId)}`, {
+      method: "DELETE",
+    });
+    showNotice("Câmera removida.");
+  } catch (error) {
+    showNotice(`Não foi possível remover a câmera: ${error.message}`, true);
+  } finally {
+    if (button) {
+      button.removeAttribute("aria-busy");
+    }
+    await refreshCameras();
   }
 }
 

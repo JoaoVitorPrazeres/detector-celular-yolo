@@ -462,6 +462,35 @@ h1 {
   padding-inline: 0.5rem;
 }
 
+.camera-management[hidden] {
+  display: none;
+}
+
+.camera-management {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.camera-management-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.camera-management-actions .button {
+  min-height: 2.75rem;
+}
+
+.camera-management-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.camera-management-hint[hidden] {
+  display: none;
+}
+
 .camera-card.is-selected [data-action="preview"] {
   border-color: rgb(131 226 162 / 45%);
   color: var(--green);

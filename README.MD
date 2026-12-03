@@ -10,6 +10,7 @@ um painel web para acompanhar várias câmeras ao vivo e consultar as capturas.
 - Reconexão progressiva de webcam e RTSP; arquivos de vídeo encerram no fim.
 - Controles, status, FPS e horário da última detecção por câmera.
 - Cadastro de câmeras RTSP e USB pela interface, com configuração persistente.
+- Edição e remoção de câmeras cadastradas pela interface, quando estão paradas.
 - Galeria paginada de imagens salvas localmente.
 - Filtro automático da galeria por período de datas.
 - Acesso à interface e à API protegido por autenticação HTTP Basic.
@@ -179,6 +180,8 @@ As rotas autenticadas por HTTP Basic incluem:
 |---|---|---|
 | `GET` | `/api/cameras` | Lista câmeras e status sem expor as fontes |
 | `POST` | `/api/cameras` | Cadastra uma câmera USB ou RTSP |
+| `PATCH` | `/api/cameras/{id}` | Edita nome e/ou conexão de câmera cadastrada pela interface |
+| `DELETE` | `/api/cameras/{id}` | Remove câmera cadastrada pela interface |
 | `POST` | `/api/cameras/{id}/start` | Inicia uma câmera |
 | `POST` | `/api/cameras/{id}/stop` | Para uma câmera |
 | `GET` | `/api/cameras/{id}/status` | Consulta status, FPS e última detecção |
@@ -207,6 +210,14 @@ arquivo. A lista e os status da API não retornam a fonte nem suas credenciais.
 Após cadastrar, inicie a câmera pelo cartão correspondente. A câmera deve ser
 acessível pelo computador que hospeda o servidor; a conexão USB do navegador do
 cliente não é usada.
+
+Nos cartões das câmeras cadastradas pela interface, use **Editar** para alterar
+o nome ou a conexão e **Remover** para excluí-las. Para proteger o fluxo de
+captura, primeiro pare a câmera. Câmeras definidas por `CAMERAS` ou
+`CAMERA_SOURCE` são somente leitura e não podem ser editadas ou removidas pelo
+painel. Ao editar uma conexão RTSP, a URL com credenciais nunca é exibida; deixe
+o tipo como **Manter conexão atual** para preservar a conexão ou informe uma
+nova URL RTSP para substituí-la. O id não pode ser alterado.
 
 O diretório de imagens precisa existir ou ser criável pelo usuário que executa
 a aplicação. Para salvar em um compartilhamento Samba, monte-o no sistema
