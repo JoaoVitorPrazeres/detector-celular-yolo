@@ -50,6 +50,91 @@
       </section>
 
       <section aria-label="Monitoramento das câmeras">
+        <div class="camera-section-heading">
+          <div>
+            <p class="eyebrow">FONTES DE VÍDEO <span> / </span> GERENCIAMENTO</p>
+            <h2>Câmeras cadastradas</h2>
+          </div>
+          <button id="add-camera-open" class="button button-start" type="button">
+            Adicionar câmera
+          </button>
+        </div>
+        <form id="camera-form" class="panel camera-form" hidden>
+          <div class="camera-form-heading">
+            <div>
+              <h3>Adicionar uma câmera</h3>
+              <p>As configurações serão salvas neste servidor.</p>
+            </div>
+            <button id="add-camera-cancel" class="button button-page" type="button">
+              Cancelar
+            </button>
+          </div>
+          <div class="camera-form-fields">
+            <label class="camera-form-field">
+              <span>Nome</span>
+              <input
+                id="camera-name"
+                name="name"
+                type="text"
+                maxlength="100"
+                autocomplete="off"
+                required
+              >
+            </label>
+            <label class="camera-form-field">
+              <span>ID (letras, números, - ou _)</span>
+              <input
+                id="camera-id"
+                name="id"
+                type="text"
+                pattern="[A-Za-z0-9_-]+"
+                maxlength="64"
+                autocomplete="off"
+                required
+              >
+            </label>
+            <label class="camera-form-field">
+              <span>Tipo de conexão</span>
+              <select id="camera-source-type" name="source_type">
+                <option value="usb">USB conectada ao servidor</option>
+                <option value="rtsp">Câmera de rede (RTSP)</option>
+              </select>
+            </label>
+            <label id="camera-usb-fields" class="camera-form-field">
+              <span>Índice USB</span>
+              <input
+                id="camera-usb-index"
+                name="usb_index"
+                type="number"
+                min="0"
+                step="1"
+                value="0"
+                inputmode="numeric"
+              >
+              <small>Use 0 para a câmera padrão; o índice se refere ao servidor.</small>
+            </label>
+            <label id="camera-rtsp-fields" class="camera-form-field" hidden>
+              <span>URL RTSP</span>
+              <input
+                id="camera-rtsp-url"
+                name="rtsp_url"
+                type="text"
+                maxlength="2048"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                placeholder="rtsp://camera.local:554/stream"
+              >
+              <small>Credenciais na URL são guardadas apenas no arquivo local do servidor.</small>
+            </label>
+          </div>
+          <div class="camera-form-actions">
+            <p>Depois de cadastrar, inicie a câmera no cartão correspondente.</p>
+            <button id="camera-form-submit" class="button button-start" type="submit">
+              Salvar câmera
+            </button>
+          </div>
+        </form>
         <p id="camera-message" class="gallery-message" aria-live="polite">
           Carregando câmeras…
         </p>

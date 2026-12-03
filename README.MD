@@ -9,6 +9,7 @@ um painel web para acompanhar várias câmeras ao vivo e consultar as capturas.
 - Captura e inferência desacopladas em fontes ao vivo, priorizando o frame mais recente.
 - Reconexão progressiva de webcam e RTSP; arquivos de vídeo encerram no fim.
 - Controles, status, FPS e horário da última detecção por câmera.
+- Cadastro de câmeras RTSP e USB pela interface, com configuração persistente.
 - Galeria paginada de imagens salvas localmente.
 - Filtro automático da galeria por período de datas.
 - Acesso à interface e à API protegido por autenticação HTTP Basic.
@@ -138,6 +139,7 @@ Variáveis definidas no ambiente têm precedência.
 | Variável | Padrão | Descrição |
 |---|---|---|
 | `CAMERAS` | vazio | Lista JSON de câmeras; quando definida, substitui `CAMERA_SOURCE` |
+| `CAMERA_CONFIG_PATH` | `.camera-config.json` | Arquivo local para câmeras cadastradas pela interface |
 | `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou RTSP) |
 | `MODEL_PATH` | `models/yolo11n.pt` | Caminho dos pesos YOLO |
 | `IMAGE_DIRECTORY` | `/srv/compartilhada` | Diretório local onde as capturas são salvas |
@@ -176,6 +178,7 @@ As rotas autenticadas por HTTP Basic incluem:
 | Método | Rota | Ação |
 |---|---|---|
 | `GET` | `/api/cameras` | Lista câmeras e status sem expor as fontes |
+| `POST` | `/api/cameras` | Cadastra uma câmera USB ou RTSP |
 | `POST` | `/api/cameras/{id}/start` | Inicia uma câmera |
 | `POST` | `/api/cameras/{id}/stop` | Para uma câmera |
 | `GET` | `/api/cameras/{id}/status` | Consulta status, FPS e última detecção |
@@ -186,6 +189,24 @@ Ids desconhecidos retornam `404`. As rotas anteriores `/api/status`,
 primeira câmera configurada. A galeria aceita `camera_id` em `/api/imagens`;
 capturas novas incluem o id no nome, e imagens antigas continuam listadas sem
 filtro.
+
+### Adicionar câmeras pela interface
+
+Use **Adicionar câmera** no painel para cadastrar uma câmera conectada por USB
+ao computador que executa o servidor ou uma câmera de rede RTSP. Informe um
+nome e um id único com letras, números, hífen ou sublinhado. Para USB, informe
+o índice OpenCV da câmera (normalmente `0` para a primeira); para rede, informe
+a URL RTSP completa. A aplicação não procura dispositivos nem varre a rede
+automaticamente.
+
+O cadastro é salvo no arquivo indicado por `CAMERA_CONFIG_PATH` (por padrão,
+`.camera-config.json`) e carregado novamente quando o servidor reinicia. O
+arquivo é excluído do Git e criado com permissões privadas no Linux/macOS;
+URLs RTSP com usuário e senha são armazenadas ali, portanto não compartilhe esse
+arquivo. A lista e os status da API não retornam a fonte nem suas credenciais.
+Após cadastrar, inicie a câmera pelo cartão correspondente. A câmera deve ser
+acessível pelo computador que hospeda o servidor; a conexão USB do navegador do
+cliente não é usada.
 
 O diretório de imagens precisa existir ou ser criável pelo usuário que executa
 a aplicação. Para salvar em um compartilhamento Samba, monte-o no sistema
