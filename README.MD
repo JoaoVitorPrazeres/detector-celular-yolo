@@ -7,14 +7,14 @@ um painel web para acompanhar várias câmeras ao vivo e consultar as capturas.
 
 - Monitoramento simultâneo de câmeras, cada uma com serviço e modelo YOLO próprios.
 - Captura e inferência desacopladas em fontes ao vivo, priorizando o frame mais recente.
-- Reconexão progressiva de webcam e RTSP; arquivos de vídeo encerram no fim.
+- Reconexão progressiva de webcam e streams RTSP/HTTP/HTTPS; arquivos de vídeo encerram no fim.
 - Controles, status, FPS e horário da última detecção por câmera.
-- Cadastro de câmeras RTSP e USB pela interface, com configuração persistente.
+- Cadastro de câmeras RTSP, HTTP/HTTPS e USB pela interface, com configuração persistente.
 - Edição e remoção de câmeras cadastradas pela interface, quando estão paradas.
 - Galeria paginada de imagens salvas localmente.
 - Filtro automático da galeria por período de datas.
 - Acesso à interface e à API protegido por autenticação HTTP Basic.
-- Fonte de vídeo configurável: webcam, arquivo de vídeo ou câmera RTSP.
+- Fonte de vídeo configurável: webcam, arquivo de vídeo ou câmera RTSP/HTTP/HTTPS.
 
 ## Estrutura do projeto
 
@@ -37,7 +37,7 @@ um painel web para acompanhar várias câmeras ao vivo e consultar as capturas.
 ## Requisitos
 
 - Python e `pip`.
-- Uma webcam, um arquivo de vídeo ou uma câmera RTSP acessível.
+- Uma webcam, um arquivo de vídeo ou um stream de câmera RTSP/HTTP/HTTPS acessível.
 - Pesos YOLO compatíveis. O caminho padrão é `models/yolo11n.pt`.
 
 ## Instalação completa
@@ -141,7 +141,7 @@ Variáveis definidas no ambiente têm precedência.
 |---|---|---|
 | `CAMERAS` | vazio | Lista JSON de câmeras; quando definida, substitui `CAMERA_SOURCE` |
 | `CAMERA_CONFIG_PATH` | `.camera-config.json` | Arquivo local para câmeras cadastradas pela interface |
-| `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou RTSP) |
+| `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou stream RTSP/HTTP/HTTPS) |
 | `MODEL_PATH` | `models/yolo11n.pt` | Caminho dos pesos YOLO |
 | `IMAGE_DIRECTORY` | `/srv/compartilhada` | Diretório local onde as capturas são salvas |
 | `CONFIDENCE` | `0.25` | Confiança mínima das detecções (de 0 a 1) |
@@ -153,33 +153,38 @@ Variáveis definidas no ambiente têm precedência.
 | `LOG_LEVEL` | `INFO` | Nível de logging |
 
 Para usar uma câmera RTSP, defina a fonte como `rtsp://camera.local:554/live`.
-URLs RTSP podem conter credenciais; proteja seu `.env`. A aplicação não inclui
-essas credenciais em respostas da API, mensagens de erro ou logs.
+Streams de rede também podem usar `http://` ou `https://`, por exemplo
+`https://camera.local:8443/video`. As URLs podem conter credenciais; proteja seu
+`.env`. A aplicação não inclui essas credenciais em respostas da API, mensagens
+de erro ou logs.
 
 ### Configurar várias câmeras
 
 Defina `CAMERAS` como um array JSON. Cada entrada requer um `id` único, um nome
 visível e uma fonte. Os ids aceitam somente letras, números, `-` e `_`.
-`source` aceita índice de webcam, caminho de arquivo de vídeo ou URL RTSP:
+`source` aceita índice de webcam, caminho de arquivo de vídeo ou URL RTSP,
+HTTP ou HTTPS de um stream que o backend OpenCV consiga decodificar:
 
 ```dotenv
-CAMERAS=[{"id":"entrada","name":"Entrada","source":0},{"id":"estoque","name":"Estoque","source":"./videos/estoque.mp4"},{"id":"patio","name":"Pátio","source":"rtsp://camera.local:554/live"}]
+CAMERAS=[{"id":"entrada","name":"Entrada","source":0},{"id":"estoque","name":"Estoque","source":"./videos/estoque.mp4"},{"id":"patio","name":"Pátio","source":"rtsp://camera.local:554/live"},{"id":"doca","name":"Doca","source":"https://camera.local:8443/video"}]
 ```
 
 Uma lista `CAMERAS` configurada tem precedência sobre `CAMERA_SOURCE`. Se
 `CAMERAS` estiver vazia ou ausente, `CAMERA_SOURCE` continua configurando uma
 câmera chamada `Câmera 1`, com id `camera-1`.
 
-Webcams e câmeras RTSP reconectam automaticamente com espera progressiva de
-1 segundo até o limite de 30 segundos. **Parar** interrompe também a espera de
-reconexão. Arquivos de vídeo não reconectam após o fim.
+Webcams e streams RTSP/HTTP/HTTPS reconectam automaticamente com espera
+progressiva de 1 segundo até o limite de 30 segundos. **Parar** interrompe
+também a espera de reconexão. Arquivos de vídeo não reconectam após o fim. Para
+HTTPS, o suporte a TLS depende do backend OpenCV/FFmpeg instalado; certificados
+precisam ser confiáveis por esse backend.
 
 As rotas autenticadas por HTTP Basic incluem:
 
 | Método | Rota | Ação |
 |---|---|---|
 | `GET` | `/api/cameras` | Lista câmeras e status sem expor as fontes |
-| `POST` | `/api/cameras` | Cadastra uma câmera USB ou RTSP |
+| `POST` | `/api/cameras` | Cadastra uma câmera USB ou stream RTSP/HTTP/HTTPS |
 | `PATCH` | `/api/cameras/{id}` | Edita nome e/ou conexão de câmera cadastrada pela interface |
 | `DELETE` | `/api/cameras/{id}` | Remove câmera cadastrada pela interface |
 | `POST` | `/api/cameras/{id}/start` | Inicia uma câmera |
@@ -196,17 +201,20 @@ filtro.
 ### Adicionar câmeras pela interface
 
 Use **Adicionar câmera** no painel para cadastrar uma câmera conectada por USB
-ao computador que executa o servidor ou uma câmera de rede RTSP. Informe um
+ao computador que executa o servidor ou uma câmera de rede RTSP/HTTP/HTTPS. Informe um
 nome e um id único com letras, números, hífen ou sublinhado. Para USB, informe
 o índice OpenCV da câmera (normalmente `0` para a primeira); para rede, informe
-a URL RTSP completa. A aplicação não procura dispositivos nem varre a rede
+a URL completa do stream. Escolha RTSP, HTTP ou HTTPS conforme o endereço da
+câmera; o endpoint precisa ser um stream de vídeo compatível com OpenCV, não
+apenas uma página web. A aplicação não procura dispositivos nem varre a rede
 automaticamente.
 
 O cadastro é salvo no arquivo indicado por `CAMERA_CONFIG_PATH` (por padrão,
 `.camera-config.json`) e carregado novamente quando o servidor reinicia. O
 arquivo é excluído do Git e criado com permissões privadas no Linux/macOS;
-URLs RTSP com usuário e senha são armazenadas ali, portanto não compartilhe esse
-arquivo. A lista e os status da API não retornam a fonte nem suas credenciais.
+URLs de rede com usuário e senha são armazenadas ali, portanto não compartilhe
+esse arquivo. A lista e os status da API não retornam a fonte nem suas
+credenciais.
 Após cadastrar, inicie a câmera pelo cartão correspondente. A câmera deve ser
 acessível pelo computador que hospeda o servidor; a conexão USB do navegador do
 cliente não é usada.
@@ -215,9 +223,9 @@ Nos cartões das câmeras cadastradas pela interface, use **Editar** para altera
 o nome ou a conexão e **Remover** para excluí-las. Para proteger o fluxo de
 captura, primeiro pare a câmera. Câmeras definidas por `CAMERAS` ou
 `CAMERA_SOURCE` são somente leitura e não podem ser editadas ou removidas pelo
-painel. Ao editar uma conexão RTSP, a URL com credenciais nunca é exibida; deixe
-o tipo como **Manter conexão atual** para preservar a conexão ou informe uma
-nova URL RTSP para substituí-la. O id não pode ser alterado.
+painel. Ao editar uma conexão de rede, a URL com credenciais nunca é exibida;
+deixe o tipo como **Manter conexão atual** para preservar a conexão ou informe
+uma nova URL para substituí-la. O id não pode ser alterado.
 
 O diretório de imagens precisa existir ou ser criável pelo usuário que executa
 a aplicação. Para salvar em um compartilhamento Samba, monte-o no sistema

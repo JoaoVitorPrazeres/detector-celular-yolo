@@ -99,6 +99,8 @@
                 <option value="keep" hidden>Manter conexão atual</option>
                 <option value="usb">USB conectada ao servidor</option>
                 <option value="rtsp">Câmera de rede (RTSP)</option>
+                <option value="http">Câmera de rede (HTTP)</option>
+                <option value="https">Câmera de rede (HTTPS)</option>
               </select>
             </label>
             <label id="camera-usb-fields" class="camera-form-field">
@@ -114,19 +116,19 @@
               >
               <small>Use 0 para a câmera padrão; o índice se refere ao servidor.</small>
             </label>
-            <label id="camera-rtsp-fields" class="camera-form-field" hidden>
-              <span>URL RTSP</span>
+            <label id="camera-network-fields" class="camera-form-field" hidden>
+              <span>URL do stream</span>
               <input
-                id="camera-rtsp-url"
-                name="rtsp_url"
+                id="camera-stream-url"
+                name="stream_url"
                 type="text"
                 maxlength="2048"
                 autocomplete="off"
                 autocapitalize="off"
                 spellcheck="false"
-                placeholder="rtsp://camera.local:554/stream"
+                placeholder="http://camera.local:8080/video"
               >
-              <small>Credenciais na URL são guardadas apenas no arquivo local do servidor.</small>
+              <small>Use uma URL RTSP, HTTP ou HTTPS de stream compatível com OpenCV.</small>
             </label>
           </div>
           <div class="camera-form-actions">
