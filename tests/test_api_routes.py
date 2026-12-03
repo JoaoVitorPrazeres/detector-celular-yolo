@@ -660,8 +660,18 @@ def test_gallery_filters_by_datetime_range(tmp_path: Path) -> None:
 def test_gallery_filters_by_camera_id(tmp_path: Path) -> None:
     repository = FileSystemImageRepository(tmp_path)
     captured_at = datetime(2026, 1, 2, tzinfo=UTC)
-    repository.save("celular_detectado_front_capture.jpg", b"front", captured_at)
-    repository.save("celular_detectado_side_capture.jpg", b"side", captured_at)
+    repository.save(
+        "celular_detectado_front_capture.jpg",
+        b"front",
+        captured_at,
+        camera_id="front",
+    )
+    repository.save(
+        "celular_detectado_side_capture.jpg",
+        b"side",
+        captured_at,
+        camera_id="side",
+    )
     repository.save("legacy.jpg", b"legacy", captured_at)
     runtime = ApiRuntime(
         cast(DetectionService, FakeDetectionService()),
@@ -683,6 +693,13 @@ def test_gallery_filters_by_camera_id(tmp_path: Path) -> None:
     assert [
         item["name"] for item in response.json()["items"]
     ] == ["celular_detectado_front_capture.jpg"]
+    image_path = response.json()["items"][0]["path"]
+    assert image_path == (
+        "front/2026/01/02/celular_detectado_front_capture.jpg"
+    )
+    served_image = client.get(f"/imagens/{image_path}")
+    assert served_image.status_code == 200
+    assert served_image.content == b"front"
     assert invalid_id.status_code == 422
 
 

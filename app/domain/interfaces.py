@@ -40,7 +40,13 @@ class FrameAnnotator(Protocol):
 class ImageRepository(Protocol):
     """Persist and retrieve detection images."""
 
-    def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
+    def save(
+        self,
+        name: str,
+        image_data: bytes,
+        captured_at: datetime,
+        camera_id: str | None = None,
+    ) -> StoredImage:
         """Store image bytes and return their metadata."""
 
     def list_images(

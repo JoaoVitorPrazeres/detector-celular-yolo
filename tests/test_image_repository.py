@@ -24,6 +24,41 @@ def test_save_read_and_list_images_newest_first(tmp_path: Path) -> None:
     assert repository.list_images(1, 1)[0].name == "older.jpg"
 
 
+def test_saves_camera_capture_inside_camera_and_date_directories(
+    tmp_path: Path,
+) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    captured_at = datetime(2026, 1, 2, tzinfo=UTC)
+    filename = "celular_detectado_front-door_capture.jpg"
+
+    saved = repository.save(
+        filename,
+        b"camera-frame",
+        captured_at,
+        camera_id="front-door",
+    )
+    listed = repository.list_images(0, 10)
+
+    assert saved.relative_path == (
+        "front-door/2026/01/02/celular_detectado_front-door_capture.jpg"
+    )
+    assert repository.read(saved.relative_path) == b"camera-frame"
+    assert listed[0].relative_path == saved.relative_path
+    assert listed[0].camera_id == "front-door"
+
+
+def test_camera_capture_rejects_invalid_camera_folder_id(tmp_path: Path) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+
+    with pytest.raises(ValueError, match="ID de câmera"):
+        repository.save(
+            "capture.jpg",
+            b"data",
+            datetime.now(UTC),
+            camera_id="../outside",
+        )
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -137,6 +172,7 @@ def test_lists_images_filtered_by_camera_without_hiding_legacy_images(
             f"celular_detectado_{camera_id}_capture.jpg",
             camera_id.encode(),
             captured_at,
+            camera_id=camera_id,
         )
     repository.save("legacy.jpg", b"legacy", captured_at)
 

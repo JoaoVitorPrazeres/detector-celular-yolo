@@ -64,11 +64,17 @@ class FakeAnnotator:
 
 class FakeImageRepository:
     def __init__(self) -> None:
-        self.saved: list[tuple[str, bytes, datetime]] = []
+        self.saved: list[tuple[str, bytes, datetime, str | None]] = []
 
-    def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
-        self.saved.append((name, image_data, captured_at))
-        return StoredImage(name, captured_at, len(image_data), name)
+    def save(
+        self,
+        name: str,
+        image_data: bytes,
+        captured_at: datetime,
+        camera_id: str | None = None,
+    ) -> StoredImage:
+        self.saved.append((name, image_data, captured_at, camera_id))
+        return StoredImage(name, captured_at, len(image_data), name, camera_id)
 
     def list_images(
         self,
@@ -181,11 +187,12 @@ def test_service_saves_detection_images_with_cooldown() -> None:
     service.stop()
 
     assert len(repository.saved) == 1
-    name, image_data, captured_at = repository.saved[0]
+    name, image_data, captured_at, camera_id = repository.saved[0]
     assert name.startswith("celular_detectado_camera-1_")
     assert name.endswith(".jpg")
     assert image_data == b"jpeg-data"
     assert captured_at.tzinfo == UTC
+    assert camera_id == "camera-1"
     assert service.status().last_detection_at is not None
 
 

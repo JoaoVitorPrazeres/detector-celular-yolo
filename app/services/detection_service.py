@@ -345,7 +345,10 @@ class DetectionService:
                 f"{captured_at.microsecond:06d}.jpg"
             )
             saved_image = self._image_repository.save(
-                filename, image_data, captured_at
+                filename,
+                image_data,
+                captured_at,
+                camera_id=self._camera_id,
             )
             self._logger.info(
                 "Imagem de detecção salva",

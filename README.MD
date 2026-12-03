@@ -211,10 +211,10 @@ cliente não é usada.
 O diretório de imagens precisa existir ou ser criável pelo usuário que executa
 a aplicação. Para salvar em um compartilhamento Samba, monte-o no sistema
 operacional e configure `IMAGE_DIRECTORY` com o caminho desse ponto de montagem.
-A aplicação web grava no diretório local configurado, organizando as capturas
-por data em `AAAA/MM/DD`. As imagens antigas que já estejam diretamente na raiz
-do diretório continuam aparecendo na galeria. As variáveis `SAMBA_*` abaixo
-pertencem ao CLI legado.
+A aplicação web grava as capturas em subpastas por câmera e data:
+`<IMAGE_DIRECTORY>/<camera_id>/AAAA/MM/DD/`. Imagens antigas organizadas
+diretamente por data ou na raiz do diretório continuam aparecendo na galeria.
+As variáveis `SAMBA_*` abaixo pertencem ao CLI legado.
 
 ## Compartilhamento Samba para o CLI legado
 
