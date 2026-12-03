@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import cv2
 
 from app.core.config import Settings
+from app.core.logging import redact_sensitive_urls
 from app.domain.entities import Detection, DetectionStatus
 from app.domain.interfaces import (
     FrameAnnotator,
@@ -16,6 +17,14 @@ from app.domain.interfaces import (
 )
 
 from .frame_publisher import FramePublisher
+
+_RECONNECT_INITIAL_DELAY_SECONDS = 1.0
+_RECONNECT_MAX_DELAY_SECONDS = 30.0
+_RECONNECT_STABLE_SECONDS = 30.0
+
+
+def _next_reconnect_delay(delay: float) -> float:
+    return min(delay * 2, _RECONNECT_MAX_DELAY_SECONDS)
 
 
 class DetectionService:
@@ -85,7 +94,7 @@ class DetectionService:
 
         with self._state_lock:
             startup_error = self._last_error
-        if startup_error:
+        if startup_error and not getattr(self._frame_source, "is_live", False):
             raise RuntimeError(f"Falha ao iniciar a detecção: {startup_error}")
         return True
 
@@ -120,18 +129,22 @@ class DetectionService:
         startup_signaled = False
         error_message: str | None = None
         try:
-            self._frame_source.open()
-            with self._state_lock:
-                self._running = True
-            self._startup_event.set()
-            startup_signaled = True
-
             if getattr(self._frame_source, "is_live", False):
+                with self._state_lock:
+                    self._running = True
+                self._startup_event.set()
+                startup_signaled = True
                 self._run_live_source()
             else:
+                self._frame_source.open()
+                with self._state_lock:
+                    self._running = True
+                self._startup_event.set()
+                startup_signaled = True
                 self._run_file_source()
         except Exception as error:
-            error_message = str(error)
+            self._stop_event.set()
+            error_message = redact_sensitive_urls(str(error))
             self._logger.exception(
                 "A thread de detecção falhou",
                 extra={"camera_id": self._camera_id},
@@ -201,26 +214,65 @@ class DetectionService:
                 last_fps_update = time.monotonic()
 
     def _capture_live_frames(self) -> None:
+        retry_delay = _RECONNECT_INITIAL_DELAY_SECONDS
         try:
             while not self._stop_event.is_set():
-                success, frame = self._frame_source.read()
-                if not success:
+                try:
+                    self._frame_source.open()
+                except Exception as error:
+                    self._set_reconnecting(error, retry_delay)
+                    self._frame_source.release()
+                    if self._stop_event.wait(retry_delay):
+                        break
+                    retry_delay = _next_reconnect_delay(retry_delay)
+                    continue
+
+                with self._state_lock:
+                    self._last_error = None
+                connected_at = time.monotonic()
+                while not self._stop_event.is_set():
+                    try:
+                        success, frame = self._frame_source.read()
+                    except Exception as error:
+                        self._set_reconnecting(error, retry_delay)
+                        break
+                    if not success:
+                        self._set_reconnecting(None, retry_delay)
+                        break
+                    with self._frame_condition:
+                        self._frame_version += 1
+                        self._latest_frame = frame
+                        self._frame_condition.notify()
+
+                if self._stop_event.is_set():
                     break
-                with self._frame_condition:
-                    self._frame_version += 1
-                    self._latest_frame = frame
-                    self._frame_condition.notify()
-        except Exception as error:
-            with self._state_lock:
-                self._last_error = str(error)
-            self._logger.exception(
-                "A captura da câmera falhou",
-                extra={"camera_id": self._camera_id},
-            )
+                self._frame_source.release()
+                if time.monotonic() - connected_at >= _RECONNECT_STABLE_SECONDS:
+                    retry_delay = _RECONNECT_INITIAL_DELAY_SECONDS
+                if self._stop_event.wait(retry_delay):
+                    break
+                retry_delay = _next_reconnect_delay(retry_delay)
         finally:
+            self._frame_source.release()
             with self._frame_condition:
                 self._capture_finished = True
                 self._frame_condition.notify_all()
+
+    def _set_reconnecting(
+        self,
+        error: Exception | None,
+        retry_delay: float,
+    ) -> None:
+        with self._state_lock:
+            self._last_error = "Conexão perdida; tentando reconectar."
+        self._logger.warning(
+            "Conexão da câmera indisponível; tentando reconectar.",
+            extra={
+                "camera_id": self._camera_id,
+                "error_type": type(error).__name__ if error else "FrameReadFailed",
+                "retry_seconds": retry_delay,
+            },
+        )
 
     def _run_file_source(self) -> None:
         frame_count = 0

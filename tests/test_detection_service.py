@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from app.services import detection_service as detection_service_module
 from app.core.config import Settings
 from app.domain.entities import Detection, DetectionStatus, StoredImage
 from app.services.detection_service import DetectionService
@@ -227,9 +228,8 @@ def test_live_source_detection_uses_latest_frame_without_queueing_old_frames() -
             self.frames_read = 0
 
         def read(self) -> tuple[bool, object]:
-            if self.frames_read == 80:
-                return False, None
-            self.frames_read += 1
+            if self.frames_read < 80:
+                self.frames_read += 1
             time.sleep(0.001)
             return True, self.frames_read
 
@@ -237,9 +237,12 @@ def test_live_source_detection_uses_latest_frame_without_queueing_old_frames() -
         def __init__(self) -> None:
             super().__init__()
             self.frames: list[object] = []
+            self.saw_latest = threading.Event()
 
         def detect(self, frame: object) -> list[Detection]:
             self.frames.append(frame)
+            if frame == 80:
+                self.saw_latest.set()
             time.sleep(0.005)
             return []
 
@@ -248,12 +251,104 @@ def test_live_source_detection_uses_latest_frame_without_queueing_old_frames() -
     service, _, _, annotator, _, _ = make_service(source=source, detector=detector)
 
     service.start()
-    deadline = time.monotonic() + 2
-    while service.status().running and time.monotonic() < deadline:
-        time.sleep(0.002)
+    assert detector.saw_latest.wait(timeout=2)
+    time.sleep(0.02)
+    assert service.status().running
+    service.stop()
 
-    assert not service.status().running
     assert source.frames_read == 80
     assert detector.frames[-1] == 80
     assert len(annotator.calls) < source.frames_read
     assert source.released
+def test_live_source_reconnects_with_progressive_backoff_and_hides_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class ReconnectingSource(FakeFrameSource):
+        def __init__(self) -> None:
+            super().__init__()
+            self.is_live = True
+            self.open_attempts = 0
+            self.read_attempts = 0
+
+        def open(self) -> None:
+            self.open_attempts += 1
+            if self.open_attempts <= 2:
+                raise RuntimeError(
+                    "failed rtsp://operator:secret@camera.local/live"
+                )
+            self.opened = True
+            self.released = False
+
+        def read(self) -> tuple[bool, object]:
+            self.read_attempts += 1
+            if self.read_attempts == 1:
+                return False, None
+            time.sleep(0.001)
+            return True, self.read_attempts
+
+    monkeypatch.setattr(
+        detection_service_module, "_RECONNECT_INITIAL_DELAY_SECONDS", 0.005
+    )
+    monkeypatch.setattr(
+        detection_service_module, "_RECONNECT_MAX_DELAY_SECONDS", 0.01
+    )
+    source = ReconnectingSource()
+    service, _, detector, _, _, _ = make_service(source=source)
+
+    service.start()
+    assert detector.called.wait(timeout=1)
+
+    assert source.open_attempts >= 4
+    assert service.status().error is None
+    assert "secret" not in caplog.text
+    assert service.stop()
+
+
+def test_stop_interrupts_reconnection_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class UnavailableLiveSource(FakeFrameSource):
+        def __init__(self) -> None:
+            super().__init__()
+            self.is_live = True
+            self.open_attempts = 0
+            self.attempted_open = threading.Event()
+
+        def open(self) -> None:
+            self.open_attempts += 1
+            self.attempted_open.set()
+            raise RuntimeError("rtsp://operator:secret@camera.local/live")
+
+    monkeypatch.setattr(
+        detection_service_module, "_RECONNECT_INITIAL_DELAY_SECONDS", 5
+    )
+    monkeypatch.setattr(
+        detection_service_module, "_RECONNECT_MAX_DELAY_SECONDS", 5
+    )
+    source = UnavailableLiveSource()
+    service, _, _, _, _, _ = make_service(source=source)
+
+    service.start()
+    assert source.attempted_open.wait(timeout=1)
+    started_at = time.monotonic()
+
+    assert service.stop()
+
+    assert time.monotonic() - started_at < 1
+    assert source.open_attempts == 1
+    assert source.released
+
+
+def test_reconnection_delay_doubles_until_maximum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        detection_service_module, "_RECONNECT_MAX_DELAY_SECONDS", 3
+    )
+
+    delays = [1.0]
+    for _ in range(4):
+        delays.append(detection_service_module._next_reconnect_delay(delays[-1]))
+
+    assert delays == [1.0, 2.0, 3.0, 3.0, 3.0]

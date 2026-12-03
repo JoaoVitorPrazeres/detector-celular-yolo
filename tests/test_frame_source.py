@@ -1,8 +1,10 @@
+import logging
 from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
+from app.core.logging import JsonLogFormatter
 from app.infrastructure.frame_source import (
     RTSPFrameSource,
     VideoFileFrameSource,
@@ -74,3 +76,39 @@ def test_opencv_source_releases_capture_when_open_fails(
         source.open()
 
     capture.release.assert_called_once()
+
+
+def test_rtsp_open_failure_does_not_expose_url_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.infrastructure import frame_source
+
+    capture = Mock()
+    capture.isOpened.return_value = False
+    monkeypatch.setattr(frame_source.cv2, "VideoCapture", Mock(return_value=capture))
+    source = RTSPFrameSource("rtsp://operator:secret@camera.local/live")
+
+    with pytest.raises(RuntimeError) as error:
+        source.open()
+
+    assert "secret" not in str(error.value)
+    assert "operator" not in str(error.value)
+
+
+def test_json_logs_redact_rtsp_user_information() -> None:
+    record = logging.LogRecord(
+        "test",
+        logging.ERROR,
+        __file__,
+        1,
+        "Could not open rtsp://operator:secret@camera.local/live",
+        (),
+        None,
+    )
+    record.camera_url = "rtsp://operator:secret@camera.local/live"
+
+    formatted = JsonLogFormatter().format(record)
+
+    assert "secret" not in formatted
+    assert "operator" not in formatted
+    assert "rtsp://[REDACTED]@camera.local/live" in formatted
