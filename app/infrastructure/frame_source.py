@@ -59,6 +59,13 @@ class RTSPFrameSource(OpenCVFrameSource):
         super().__init__(rtsp_url, is_live=True)
 
 
+class HTTPFrameSource(OpenCVFrameSource):
+    """Capture a live HTTP or HTTPS stream with OpenCV."""
+
+    def __init__(self, stream_url: str) -> None:
+        super().__init__(stream_url, is_live=True)
+
+
 def create_frame_source(source: str) -> FrameSource:
     """Select a video source adapter based on the configured value."""
     normalized_source = source.strip()
@@ -68,7 +75,10 @@ def create_frame_source(source: str) -> FrameSource:
     if normalized_source.isdecimal():
         return WebcamFrameSource(int(normalized_source))
 
-    if urlparse(normalized_source).scheme.lower() == "rtsp":
+    scheme = urlparse(normalized_source).scheme.lower()
+    if scheme == "rtsp":
         return RTSPFrameSource(normalized_source)
+    if scheme in {"http", "https"}:
+        return HTTPFrameSource(normalized_source)
 
     return VideoFileFrameSource(normalized_source)

@@ -442,6 +442,65 @@ def test_add_camera_persists_rtsp_source_without_exposing_credentials(
     assert "very-secret" not in listed.text
 
 
+@pytest.mark.parametrize(
+    ("source_type", "stream_url"),
+    [
+        ("http", "http://operator:very-secret@camera.local:8080/video"),
+        ("https", "https://operator:very-secret@camera.local:8443/video"),
+    ],
+)
+def test_add_camera_persists_http_stream_without_exposing_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+    source_type: str,
+    stream_url: str,
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": f"network-{source_type}",
+            "name": f"{source_type.upper()} camera",
+            "source_type": source_type,
+            "stream_url": stream_url,
+        },
+    )
+
+    assert response.status_code == 201
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert (
+        runtime.camera_manager.get_camera(f"network-{source_type}").config.source
+        == stream_url
+    )
+    assert camera_repository.load()[0].source == stream_url
+
+
+def test_add_camera_rejects_mismatched_http_scheme_without_echoing_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "network-http",
+            "name": "HTTP camera",
+            "source_type": "http",
+            "stream_url": "https://operator:very-secret@camera.local/video",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert camera_repository.load() == ()
+
+
 def test_add_camera_rejects_duplicate_ids(
     camera_admin_client: tuple[
         TestClient, ApiRuntime, CameraConfigRepository

@@ -21,8 +21,8 @@ const elements = {
   cameraSourceType: document.querySelector("#camera-source-type"),
   cameraUsbFields: document.querySelector("#camera-usb-fields"),
   cameraUsbIndex: document.querySelector("#camera-usb-index"),
-  cameraRtspFields: document.querySelector("#camera-rtsp-fields"),
-  cameraRtspUrl: document.querySelector("#camera-rtsp-url"),
+  cameraNetworkFields: document.querySelector("#camera-network-fields"),
+  cameraStreamUrl: document.querySelector("#camera-stream-url"),
   refresh: document.querySelector("#refresh-button"),
   grid: document.querySelector("#gallery-grid"),
   message: document.querySelector("#gallery-message"),
@@ -389,11 +389,17 @@ async function controlCamera(cameraId, action) {
 function updateCameraSourceFields() {
   const sourceType = elements.cameraSourceType.value;
   const isUsb = sourceType === "usb";
-  const isRtsp = sourceType === "rtsp";
+  const isNetwork = ["rtsp", "http", "https"].includes(sourceType);
   elements.cameraUsbFields.hidden = !isUsb;
-  elements.cameraRtspFields.hidden = !isRtsp;
+  elements.cameraNetworkFields.hidden = !isNetwork;
   elements.cameraUsbIndex.required = isUsb;
-  elements.cameraRtspUrl.required = isRtsp;
+  elements.cameraStreamUrl.required = isNetwork;
+  elements.cameraStreamUrl.placeholder =
+    sourceType === "rtsp"
+      ? "rtsp://camera.local:554/stream"
+      : sourceType === "https"
+        ? "https://camera.local:8443/video"
+        : "http://camera.local:8080/video";
 }
 
 function openCameraForm(cameraId = null) {
@@ -404,7 +410,7 @@ function openCameraForm(cameraId = null) {
     ? `Editar ${camera.name}`
     : "Adicionar uma câmera";
   elements.cameraFormDescription.textContent = camera
-    ? "A URL RTSP atual não é exibida. Informe uma nova URL somente para trocá-la."
+    ? "A URL atual não é exibida. Informe uma nova URL somente para trocar a conexão."
     : "As configurações serão salvas neste servidor.";
   elements.cameraFormHint.textContent = camera
     ? "O ID da câmera não pode ser alterado."
@@ -451,7 +457,7 @@ async function addCamera(event) {
     if (sourceType === "usb") {
       payload.usb_index = Number(elements.cameraUsbIndex.value);
     } else {
-      payload.rtsp_url = elements.cameraRtspUrl.value.trim();
+      payload.stream_url = elements.cameraStreamUrl.value.trim();
     }
   }
 
