@@ -143,9 +143,12 @@ def test_dashboard_and_static_assets_are_served_with_authentication(
 
     assert dashboard.status_code == 200
     assert "Sentinela" in dashboard.text
+    assert 'id="camera-grid"' in dashboard.text
+    assert 'id="filter-camera"' in dashboard.text
     assert stylesheet.status_code == 200
     assert "prefers-reduced-motion" in stylesheet.text
     assert script.status_code == 200
+    assert "/api/cameras" in script.text
     assert "refreshGallery" in script.text
     assert unknown_asset.status_code == 404
 

@@ -34,10 +34,10 @@
     <main id="conteudo" class="page-shell">
       <section class="page-heading" aria-labelledby="page-title">
         <div>
-          <p class="eyebrow">CENTRAL DE MONITORAMENTO <span> / </span> CÂMERA 01</p>
+          <p class="eyebrow">CENTRAL DE MONITORAMENTO <span> / </span> CÂMERAS</p>
           <h1 id="page-title">Detector de celulares</h1>
           <p class="page-description">
-            Acompanhe a câmera ao vivo e revise as capturas recentes.
+            Acompanhe câmeras independentes e revise as capturas recentes.
           </p>
         </div>
         <div class="status-card">
@@ -49,94 +49,14 @@
         </div>
       </section>
 
-      <section class="monitor-layout" aria-label="Monitoramento ao vivo">
-        <article class="panel video-panel" aria-labelledby="video-title">
-          <div class="panel-heading">
-            <div class="panel-title-group">
-              <span class="live-marker" aria-hidden="true"></span>
-              <div>
-                <h2 id="video-title">Transmissão ao vivo</h2>
-                <p>Câmera local · detecção YOLO</p>
-              </div>
-            </div>
-            <span id="stream-badge" class="stream-badge">AGUARDANDO</span>
-          </div>
-
-          <div class="video-frame" id="video-frame">
-            <img
-              id="live-video"
-              src="/video"
-              alt="Vídeo ao vivo da câmera com marcações de celulares detectados"
-              width="1280"
-              height="720"
-              fetchpriority="high"
-            >
-            <div class="video-placeholder" id="video-placeholder" aria-live="polite">
-              <span class="camera-icon" aria-hidden="true">
-                <svg viewBox="0 0 48 48" fill="none">
-                  <rect x="5" y="12" width="27" height="24" rx="4"></rect>
-                  <path d="m32 20 11-6v20l-11-6"></path>
-                  <path d="M15 12 18 8h8l3 4"></path>
-                </svg>
-              </span>
-              <strong>Inicie a detecção para visualizar a câmera</strong>
-              <span>O vídeo aparecerá aqui quando a fonte estiver ativa.</span>
-            </div>
-            <span class="video-corner video-corner-tl" aria-hidden="true"></span>
-            <span class="video-corner video-corner-tr" aria-hidden="true"></span>
-            <span class="video-corner video-corner-bl" aria-hidden="true"></span>
-            <span class="video-corner video-corner-br" aria-hidden="true"></span>
-          </div>
-
-          <div class="video-footer">
-            <div class="video-source">
-              <span class="source-indicator" aria-hidden="true"></span>
-              <span>FONTE PRINCIPAL</span>
-              <strong>Webcam</strong>
-            </div>
-            <div class="video-actions">
-              <button id="start-button" class="button button-start" type="button">
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5-7-4.5Z"></path></svg>
-                Iniciar detecção
-              </button>
-              <button id="stop-button" class="button button-stop" type="button" disabled>
-                <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1"></rect></svg>
-                Parar
-              </button>
-            </div>
-          </div>
-        </article>
-
-        <aside class="metrics-column" aria-label="Indicadores">
-          <article class="panel metric-card">
-            <div class="metric-heading">
-              <span class="metric-icon metric-icon-fps" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none"><path d="M13 2 4 14h7l-1 8 10-13h-7l1-7Z"></path></svg>
-              </span>
-              <span>DESEMPENHO</span>
-            </div>
-            <p class="metric-value"><span id="fps-value">0.0</span><small>FPS</small></p>
-            <p class="metric-note">Quadros processados por segundo</p>
-            <div class="metric-rule"><span id="fps-bar"></span></div>
-          </article>
-
-          <article class="panel metric-card">
-            <div class="metric-heading">
-              <span class="metric-icon metric-icon-detection" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"></path><circle cx="12" cy="12" r="3"></circle></svg>
-              </span>
-              <span>ÚLTIMA DETECÇÃO</span>
-            </div>
-            <p class="metric-time" id="last-detection">Nenhuma detecção</p>
-            <p class="metric-note">Horário da captura mais recente</p>
-          </article>
-
-          <article class="panel info-card">
-            <span class="info-accent" aria-hidden="true"></span>
-            <p>PRIVACIDADE LOCAL</p>
-            <span>Vídeo e imagens permanecem no seu ambiente.</span>
-          </article>
-        </aside>
+      <section aria-label="Monitoramento das câmeras">
+        <p id="camera-message" class="gallery-message" aria-live="polite">
+          Carregando câmeras…
+        </p>
+        <div id="camera-grid" class="camera-grid" aria-busy="true"></div>
+        <p class="stream-guidance">
+          Para reduzir conexões simultâneas do navegador, apenas a câmera selecionada transmite vídeo.
+        </p>
       </section>
 
       <section class="gallery-section" aria-labelledby="gallery-title">
@@ -151,7 +71,13 @@
           </button>
         </div>
 
-        <div class="gallery-filters" aria-label="Filtrar capturas por data">
+        <div class="gallery-filters" aria-label="Filtrar capturas">
+          <label class="date-filter">
+            <span>Câmera</span>
+            <select id="filter-camera" aria-label="Filtrar por câmera">
+              <option value="">Todas as câmeras</option>
+            </select>
+          </label>
           <label class="date-filter">
             <span>De</span>
             <input id="filter-start" type="date" aria-label="Data inicial">
@@ -161,7 +87,7 @@
             <input id="filter-end" type="date" aria-label="Data final">
           </label>
           <button id="clear-filter" class="button button-page" type="button">
-            Limpar datas
+            Limpar filtros
           </button>
         </div>
 

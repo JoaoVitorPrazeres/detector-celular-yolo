@@ -6,14 +6,8 @@ const elements = {
   connection: document.querySelector("#connection-label"),
   statusDot: document.querySelector("#status-dot"),
   statusLabel: document.querySelector("#status-label"),
-  fps: document.querySelector("#fps-value"),
-  fpsBar: document.querySelector("#fps-bar"),
-  lastDetection: document.querySelector("#last-detection"),
-  streamBadge: document.querySelector("#stream-badge"),
-  videoFrame: document.querySelector("#video-frame"),
-  liveVideo: document.querySelector("#live-video"),
-  start: document.querySelector("#start-button"),
-  stop: document.querySelector("#stop-button"),
+  cameraMessage: document.querySelector("#camera-message"),
+  cameraGrid: document.querySelector("#camera-grid"),
   refresh: document.querySelector("#refresh-button"),
   grid: document.querySelector("#gallery-grid"),
   message: document.querySelector("#gallery-message"),
@@ -21,12 +15,16 @@ const elements = {
   pageLabel: document.querySelector("#page-label"),
   previous: document.querySelector("#previous-page"),
   next: document.querySelector("#next-page"),
+  filterCamera: document.querySelector("#filter-camera"),
   filterStart: document.querySelector("#filter-start"),
   filterEnd: document.querySelector("#filter-end"),
   clearFilter: document.querySelector("#clear-filter"),
   notice: document.querySelector("#notice"),
 };
 
+let cameras = [];
+let cameraCards = new Map();
+let selectedCameraId = null;
 let currentOffset = 0;
 let totalImages = 0;
 let notificationTimer;
@@ -72,43 +70,268 @@ async function request(path, options = {}) {
   return response;
 }
 
-function setDetectionState(running, error = null) {
-  elements.statusLabel.textContent = error ? "Com falha" : running ? "Ativo" : "Parado";
-  elements.statusDot.classList.toggle("is-running", running && !error);
-  elements.statusDot.classList.toggle("is-error", Boolean(error));
-  elements.streamBadge.textContent = running ? "AO VIVO" : "AGUARDANDO";
-  elements.streamBadge.classList.toggle("is-live", running);
-  document.querySelector(".live-marker").classList.toggle("is-live", running);
-  elements.start.disabled = running;
-  elements.stop.disabled = !running;
-  elements.connection.textContent = error ? "Atenção necessária" : "Serviço conectado";
-  document.querySelector(".system-indicator").style.background = error
-    ? "var(--danger)"
-    : "var(--green)";
-  elements.videoFrame.classList.toggle("is-live", running);
-  elements.videoFrame.classList.toggle("has-error", Boolean(error));
-  if (error) showNotice(`Detecção interrompida: ${error}`, true);
+function makeElement(tag, className, text = "") {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text) element.textContent = text;
+  return element;
 }
 
-async function refreshStatus() {
+function createCameraCard(camera) {
+  const article = makeElement("article", "panel camera-card");
+  article.dataset.cameraId = camera.id;
+
+  const heading = makeElement("div", "camera-card-heading");
+  const titleGroup = makeElement("div", "camera-title-group");
+  titleGroup.append(
+    makeElement("p", "eyebrow", "CÂMERA"),
+    makeElement("h2", "camera-name", camera.name),
+    makeElement("span", "camera-id", `ID: ${camera.id}`),
+  );
+  const badge = makeElement("span", "stream-badge camera-status");
+  badge.dataset.role = "status";
+  badge.textContent = "PARADA";
+  heading.append(titleGroup, badge);
+
+  const videoFrame = makeElement("div", "video-frame camera-video-frame");
+  const image = document.createElement("img");
+  image.className = "camera-stream";
+  image.alt = `Transmissão da câmera ${camera.name} com marcações de celulares`;
+  image.width = 1280;
+  image.height = 720;
+  image.addEventListener("load", () => {
+    if (selectedCameraId === camera.id) {
+      videoFrame.classList.add("is-live");
+      badge.textContent = "AO VIVO";
+      badge.classList.add("is-live");
+    }
+  });
+  image.addEventListener("error", () => {
+    videoFrame.classList.remove("is-live");
+    badge.textContent = "SEM SINAL";
+    badge.classList.remove("is-live");
+    const failedSource = image.src;
+    window.setTimeout(() => {
+      const current = cameras.find((item) => item.id === camera.id);
+      if (
+        selectedCameraId === camera.id &&
+        current?.running &&
+        image.src === failedSource
+      ) {
+        image.src = `/api/cameras/${encodeURIComponent(camera.id)}/video?at=${Date.now()}`;
+      }
+    }, 1500);
+  });
+
+  const placeholder = makeElement("div", "video-placeholder camera-placeholder");
+  placeholder.setAttribute("aria-live", "polite");
+  placeholder.append(
+    makeElement("span", "camera-icon", "S"),
+    makeElement("strong", "camera-placeholder-title", "Selecione para visualizar"),
+    makeElement(
+      "span",
+      "camera-placeholder-copy",
+      "O vídeo será aberto somente para a câmera selecionada.",
+    ),
+  );
+  for (const corner of ["tl", "tr", "bl", "br"]) {
+    videoFrame.append(makeElement("span", `video-corner video-corner-${corner}`));
+  }
+  videoFrame.prepend(image, placeholder);
+
+  const metrics = makeElement("div", "camera-card-metrics");
+  const fps = makeElement("p", "metric-value");
+  fps.append(makeElement("span", "camera-fps", "0.0"), makeElement("small", "", "FPS"));
+  const lastDetection = makeElement("p", "camera-last-detection", "Nenhuma detecção");
+  lastDetection.dataset.role = "last-detection";
+  const error = makeElement("p", "camera-error");
+  error.dataset.role = "error";
+  metrics.append(fps, lastDetection, error);
+
+  const footer = makeElement("div", "camera-card-actions");
+  const previewButton = makeElement("button", "button button-page", "Visualizar");
+  previewButton.type = "button";
+  previewButton.dataset.action = "preview";
+  previewButton.setAttribute("aria-pressed", "false");
+  previewButton.addEventListener("click", () => selectCamera(camera.id));
+  const startButton = makeElement("button", "button button-start", "Iniciar");
+  startButton.type = "button";
+  startButton.dataset.action = "start";
+  startButton.addEventListener("click", () => controlCamera(camera.id, "start"));
+  const stopButton = makeElement("button", "button button-stop", "Parar");
+  stopButton.type = "button";
+  stopButton.dataset.action = "stop";
+  stopButton.disabled = true;
+  stopButton.addEventListener("click", () => controlCamera(camera.id, "stop"));
+  footer.append(previewButton, startButton, stopButton);
+
+  article.append(heading, videoFrame, metrics, footer);
+  cameraCards.set(camera.id, article);
+  return article;
+}
+
+function renderCameras(nextCameras) {
+  const previousIds = cameras.map((camera) => camera.id).join(",");
+  const nextIds = nextCameras.map((camera) => camera.id).join(",");
+  cameras = nextCameras;
+
+  if (previousIds !== nextIds) {
+    for (const card of cameraCards.values()) {
+      card.querySelector(".camera-stream").removeAttribute("src");
+    }
+    cameraCards = new Map();
+    elements.cameraGrid.replaceChildren(
+      ...cameras.map((camera) => createCameraCard(camera)),
+    );
+    if (!cameras.some((camera) => camera.id === selectedCameraId)) {
+      selectedCameraId = cameras[0]?.id ?? null;
+    }
+    updateCameraFilter();
+  }
+
+  for (const camera of cameras) updateCameraCard(camera);
+  updateSystemSummary();
+  elements.cameraGrid.setAttribute("aria-busy", "false");
+  elements.cameraMessage.textContent = cameras.length
+    ? ""
+    : "Nenhuma câmera foi configurada.";
+}
+
+function updateCameraCard(camera) {
+  const card = cameraCards.get(camera.id);
+  if (!card) return;
+
+  const running = camera.running;
+  const selected = camera.id === selectedCameraId;
+  const status = card.querySelector('[data-role="status"]');
+  const preview = card.querySelector('[data-action="preview"]');
+  const start = card.querySelector('[data-action="start"]');
+  const stop = card.querySelector('[data-action="stop"]');
+  const frame = card.querySelector(".camera-video-frame");
+  const image = card.querySelector(".camera-stream");
+  const placeholderTitle = card.querySelector(".camera-placeholder-title");
+  const placeholderCopy = card.querySelector(".camera-placeholder-copy");
+  const error = card.querySelector('[data-role="error"]');
+
+  status.textContent = running
+    ? camera.error
+      ? "RECONECTANDO"
+      : "ATIVA"
+    : camera.error
+      ? "FALHA"
+      : "PARADA";
+  status.classList.toggle("is-live", running && !camera.error);
+  status.classList.toggle("is-error", Boolean(camera.error));
+  card.classList.toggle("is-selected", selected);
+  preview.setAttribute("aria-pressed", String(selected));
+  start.disabled = running;
+  stop.disabled = !running;
+  card.querySelector(".camera-fps").textContent = Number(camera.fps).toFixed(1);
+  card.querySelector('[data-role="last-detection"]').textContent = camera.last_detection_at
+    ? new Intl.DateTimeFormat("pt-BR", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(camera.last_detection_at))
+    : "Nenhuma detecção";
+  error.textContent = camera.error ?? "";
+
+  if (selected && running && !image.hasAttribute("src")) {
+    image.src = `/api/cameras/${encodeURIComponent(camera.id)}/video?at=${Date.now()}`;
+    placeholderTitle.textContent = "Conectando à transmissão…";
+    placeholderCopy.textContent = "A câmera selecionada usa a única conexão de vídeo ativa.";
+  } else if (!selected || !running) {
+    if (image.hasAttribute("src")) image.removeAttribute("src");
+    frame.classList.remove("is-live");
+    placeholderTitle.textContent = running
+      ? "Selecione para visualizar"
+      : "Inicie a detecção para visualizar";
+    placeholderCopy.textContent = running
+      ? "O vídeo será aberto somente para a câmera selecionada."
+      : "O vídeo aparecerá aqui quando a detecção estiver ativa.";
+  }
+  if (camera.error) {
+    frame.classList.remove("is-live");
+    placeholderTitle.textContent = running
+      ? "Reconectando à câmera…"
+      : "Falha na câmera";
+    placeholderCopy.textContent = camera.error;
+  }
+}
+
+function updateSystemSummary() {
+  const active = cameras.filter((camera) => camera.running).length;
+  const hasError = cameras.some((camera) => camera.error);
+  const reconnecting = cameras.some((camera) => camera.running && camera.error);
+  elements.statusLabel.textContent = reconnecting
+    ? "Reconectando"
+    : hasError
+      ? "Atenção"
+      : `${active} de ${cameras.length} ativas`;
+  elements.statusDot.classList.toggle("is-running", active > 0 && !hasError);
+  elements.statusDot.classList.toggle("is-error", hasError);
+  elements.connection.textContent = hasError
+    ? "Verifique as fontes"
+    : "Serviço conectado";
+  document.querySelector(".system-indicator").style.background = hasError
+    ? "var(--danger)"
+    : "var(--green)";
+}
+
+function updateCameraFilter() {
+  const selected = elements.filterCamera.value;
+  const options = [new Option("Todas as câmeras", "")];
+  for (const camera of cameras) {
+    options.push(new Option(camera.name, camera.id));
+  }
+  elements.filterCamera.replaceChildren(...options);
+  if (cameras.some((camera) => camera.id === selected)) {
+    elements.filterCamera.value = selected;
+  }
+}
+
+function selectCamera(cameraId) {
+  selectedCameraId = cameraId;
+  for (const camera of cameras) updateCameraCard(camera);
+}
+
+async function refreshCameras() {
   try {
-    const response = await request("/api/status");
-    const status = await response.json();
-    setDetectionState(status.running, status.error);
-    elements.fps.textContent = Number(status.fps).toFixed(1);
-    elements.fpsBar.style.width = `${Math.min(Number(status.fps) / 30, 1) * 100}%`;
-    elements.lastDetection.textContent = status.last_detection_at
-      ? new Intl.DateTimeFormat("pt-BR", {
-          dateStyle: "medium",
-          timeStyle: "medium",
-        }).format(new Date(status.last_detection_at))
-      : "Nenhuma detecção";
+    const response = await request("/api/cameras");
+    elements.cameraMessage.classList.remove("is-error");
+    renderCameras(await response.json());
+    elements.connection.textContent = cameras.some((camera) => camera.error)
+      ? "Verifique as fontes"
+      : "Serviço conectado";
   } catch (error) {
+    elements.cameraMessage.textContent = `Não foi possível carregar as câmeras: ${error.message}`;
+    elements.cameraMessage.classList.add("is-error");
     elements.connection.textContent = "Sem conexão";
     elements.statusLabel.textContent = "Indisponível";
     elements.statusDot.classList.remove("is-running");
     elements.statusDot.classList.add("is-error");
     showNotice(error.message, true);
+  }
+}
+
+async function controlCamera(cameraId, action) {
+  const card = cameraCards.get(cameraId);
+  const button = card?.querySelector(`[data-action="${action}"]`);
+  if (!button) return;
+
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  try {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(cameraId)}/${action}`,
+      { method: "POST" },
+    );
+    const result = await response.json();
+    showNotice(result.running ? "Detecção iniciada." : "Detecção parada.");
+  } catch (error) {
+    showNotice(`Não foi possível ${action === "start" ? "iniciar" : "parar"} a câmera: ${error.message}`, true);
+  } finally {
+    button.removeAttribute("aria-busy");
+    await refreshCameras();
   }
 }
 
@@ -150,7 +373,9 @@ function createImageCard(image) {
     timeStyle: "short",
   }).format(new Date(image.captured_at));
   const size = document.createElement("span");
-  size.textContent = formatBytes(image.size_bytes);
+  size.textContent = image.camera_id
+    ? `${image.camera_id} · ${formatBytes(image.size_bytes)}`
+    : formatBytes(image.size_bytes);
   metadata.append(filename, capturedAt, size);
   article.append(link, metadata);
   return article;
@@ -191,9 +416,10 @@ async function refreshGallery({ resetOffset = false } = {}) {
     const end = dateBoundary(endDate, true);
     if (start) query.set("start", start);
     if (end) query.set("end", end);
-    const response = await request(
-      `/api/imagens?${query.toString()}`,
-    );
+    if (elements.filterCamera.value) {
+      query.set("camera_id", elements.filterCamera.value);
+    }
+    const response = await request(`/api/imagens?${query.toString()}`);
     const page = await response.json();
     const hasMore = page.items.length > PAGE_SIZE;
     const visibleItems = page.items.slice(0, PAGE_SIZE);
@@ -202,14 +428,12 @@ async function refreshGallery({ resetOffset = false } = {}) {
     elements.grid.replaceChildren();
 
     if (visibleItems.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "gallery-empty";
+      const empty = makeElement("div", "gallery-empty");
       const copy = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = "Nenhuma captura por aqui";
-      const description = document.createElement("span");
-      description.textContent = "As imagens detectadas aparecerão nesta galeria.";
-      copy.append(title, description);
+      copy.append(
+        makeElement("strong", "", "Nenhuma captura por aqui"),
+        makeElement("span", "", "As imagens detectadas aparecerão nesta galeria."),
+      );
       empty.append(copy);
       elements.grid.append(empty);
       elements.message.textContent = "";
@@ -232,33 +456,10 @@ async function refreshGallery({ resetOffset = false } = {}) {
   }
 }
 
-async function controlDetection(action) {
-  const button = action === "iniciar" ? elements.start : elements.stop;
-  button.disabled = true;
-  button.setAttribute("aria-busy", "true");
-  try {
-    const response = await request(`/api/${action}`, { method: "POST" });
-    const result = await response.json();
-    setDetectionState(result.running);
-    showNotice(result.running ? "Detecção iniciada." : "Detecção parada.");
-    if (!result.running) {
-      elements.liveVideo.removeAttribute("src");
-      elements.videoFrame.classList.remove("is-live");
-    } else {
-      elements.liveVideo.src = `/video?at=${Date.now()}`;
-    }
-    await refreshStatus();
-  } catch (error) {
-    showNotice(`Não foi possível ${action} a detecção: ${error.message}`, true);
-  } finally {
-    button.removeAttribute("aria-busy");
-    await refreshStatus();
-  }
-}
-
-elements.start.addEventListener("click", () => controlDetection("iniciar"));
-elements.stop.addEventListener("click", () => controlDetection("parar"));
 elements.refresh.addEventListener("click", () => refreshGallery({ resetOffset: true }));
+elements.filterCamera.addEventListener("change", () =>
+  refreshGallery({ resetOffset: true }),
+);
 elements.filterStart.addEventListener("change", () =>
   refreshGallery({ resetOffset: true }),
 );
@@ -266,6 +467,7 @@ elements.filterEnd.addEventListener("change", () =>
   refreshGallery({ resetOffset: true }),
 );
 elements.clearFilter.addEventListener("click", () => {
+  elements.filterCamera.value = "";
   elements.filterStart.value = "";
   elements.filterEnd.value = "";
   refreshGallery({ resetOffset: true });
@@ -279,17 +481,9 @@ elements.next.addEventListener("click", () => {
   refreshGallery();
 });
 
-elements.liveVideo.addEventListener("load", () => {
-  elements.videoFrame.classList.add("is-live");
-});
-elements.liveVideo.addEventListener("error", () => {
-  elements.videoFrame.classList.remove("is-live");
-  elements.streamBadge.textContent = "SEM SINAL";
-});
-
 updateClock();
 window.setInterval(updateClock, 1000);
-void refreshStatus();
+void refreshCameras();
 void refreshGallery();
-window.setInterval(refreshStatus, 2500);
+window.setInterval(refreshCameras, 2500);
 window.setInterval(() => refreshGallery(), 15000);

@@ -1,13 +1,14 @@
 # Detector de celulares com YOLO
 
 Aplicação local de visão computacional que detecta celulares com YOLO e oferece
-um painel web para acompanhar a câmera ao vivo e consultar as capturas.
+um painel web para acompanhar várias câmeras ao vivo e consultar as capturas.
 
 ## Recursos
 
-- Transmissão ao vivo com marcações das detecções.
-- Controles para iniciar e parar a detecção.
-- Indicadores de desempenho e horário da última captura.
+- Monitoramento simultâneo de câmeras, cada uma com serviço e modelo YOLO próprios.
+- Captura e inferência desacopladas em fontes ao vivo, priorizando o frame mais recente.
+- Reconexão progressiva de webcam e RTSP; arquivos de vídeo encerram no fim.
+- Controles, status, FPS e horário da última detecção por câmera.
 - Galeria paginada de imagens salvas localmente.
 - Filtro automático da galeria por período de datas.
 - Acesso à interface e à API protegido por autenticação HTTP Basic.
@@ -22,7 +23,7 @@ um painel web para acompanhar a câmera ao vivo e consultar as capturas.
 │   ├── core/             # Configuração e logging
 │   ├── domain/           # Entidades e interfaces
 │   ├── infrastructure/   # YOLO, vídeo, anotação e armazenamento
-│   ├── services/         # Serviço de detecção e publicação de frames
+│   ├── services/         # Gerenciamento de câmeras, detecção e publicação de frames
 │   └── static/           # Interface web (HTML, CSS e JavaScript)
 ├── models/               # Pesos locais do modelo YOLO
 ├── src/detector_celular/ # CLI legado com janela OpenCV e envio Samba
@@ -81,6 +82,7 @@ demais configurações do exemplo. Para uma instalação local, use um diretóri
 capturas dentro do projeto e defina suas próprias credenciais:
 
 ```dotenv
+CAMERAS=
 CAMERA_SOURCE=0
 MODEL_PATH=models/yolo11n.pt
 IMAGE_DIRECTORY=./capturas
@@ -88,10 +90,11 @@ AUTH_USERNAME=operador
 AUTH_PASSWORD=troque-por-uma-senha-forte
 ```
 
-`CAMERA_SOURCE=0` seleciona a primeira webcam. Para usar um arquivo de vídeo,
-informe seu caminho; para uma câmera de rede, use a URL RTSP. O diretório
-configurado em `IMAGE_DIRECTORY` precisa ser gravável pelo usuário que executa
-a aplicação. Não compartilhe o `.env` nem use senhas fracas.
+`CAMERA_SOURCE=0` seleciona a primeira webcam no modo de compatibilidade de uma
+câmera. Para várias câmeras, deixe `CAMERAS` vazio no `.env` e configure a lista
+JSON descrita abaixo. O diretório configurado em `IMAGE_DIRECTORY` precisa ser
+gravável pelo usuário que executa a aplicação. Não compartilhe o `.env` nem use
+senhas fracas.
 
 5. Baixe os pesos YOLOv11n para o caminho configurado. O comando usa o
    download automático do Ultralytics e requer acesso à internet na primeira
@@ -114,7 +117,12 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Abra <http://127.0.0.1:8000> no navegador e autentique-se com as credenciais
 configuradas no `.env`. A detecção começa somente quando você clicar em
-**Iniciar detecção**. O botão **Parar** encerra a captura.
+**Iniciar** no cartão da câmera desejada. Cada câmera pode ser iniciada e parada
+independentemente.
+
+Para evitar o limite de conexões simultâneas dos navegadores para streams
+MJPEG, a interface mantém aberto apenas o vídeo da câmera selecionada. Os
+status e FPS de todas as câmeras continuam sendo atualizados.
 
 Por padrão, o servidor escuta apenas na própria máquina. Para acessá-lo de
 outro dispositivo na rede local, inicie com
@@ -129,20 +137,55 @@ Variáveis definidas no ambiente têm precedência.
 
 | Variável | Padrão | Descrição |
 |---|---|---|
-| `CAMERA_SOURCE` | `0` | Índice da webcam, caminho de vídeo ou URL RTSP |
+| `CAMERAS` | vazio | Lista JSON de câmeras; quando definida, substitui `CAMERA_SOURCE` |
+| `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou RTSP) |
 | `MODEL_PATH` | `models/yolo11n.pt` | Caminho dos pesos YOLO |
 | `IMAGE_DIRECTORY` | `/srv/compartilhada` | Diretório local onde as capturas são salvas |
 | `CONFIDENCE` | `0.25` | Confiança mínima das detecções (de 0 a 1) |
-| `PROCESS_EVERY_N_FRAMES` | `4` | Processa um quadro a cada N quadros recebidos |
+| `PROCESS_EVERY_N_FRAMES` | `4` | Executa inferência a cada N quadros consumidos |
 | `JPEG_QUALITY` | `80` | Qualidade JPEG da transmissão e das capturas |
 | `CAPTURE_COOLDOWN_SECONDS` | `1` | Intervalo mínimo entre capturas |
 | `AUTH_USERNAME` | obrigatório | Usuário da interface e da API |
 | `AUTH_PASSWORD` | obrigatório | Senha da interface e da API |
 | `LOG_LEVEL` | `INFO` | Nível de logging |
 
-Para usar uma câmera RTSP, por exemplo, defina `CAMERA_SOURCE` como
-`rtsp://usuario:senha@host:554/caminho`. URLs podem conter credenciais:
-proteja seu `.env` e evite compartilhar a URL em logs ou capturas de tela.
+Para usar uma câmera RTSP, defina a fonte como `rtsp://camera.local:554/live`.
+URLs RTSP podem conter credenciais; proteja seu `.env`. A aplicação não inclui
+essas credenciais em respostas da API, mensagens de erro ou logs.
+
+### Configurar várias câmeras
+
+Defina `CAMERAS` como um array JSON. Cada entrada requer um `id` único, um nome
+visível e uma fonte. Os ids aceitam somente letras, números, `-` e `_`.
+`source` aceita índice de webcam, caminho de arquivo de vídeo ou URL RTSP:
+
+```dotenv
+CAMERAS=[{"id":"entrada","name":"Entrada","source":0},{"id":"estoque","name":"Estoque","source":"./videos/estoque.mp4"},{"id":"patio","name":"Pátio","source":"rtsp://camera.local:554/live"}]
+```
+
+Uma lista `CAMERAS` configurada tem precedência sobre `CAMERA_SOURCE`. Se
+`CAMERAS` estiver vazia ou ausente, `CAMERA_SOURCE` continua configurando uma
+câmera chamada `Câmera 1`, com id `camera-1`.
+
+Webcams e câmeras RTSP reconectam automaticamente com espera progressiva de
+1 segundo até o limite de 30 segundos. **Parar** interrompe também a espera de
+reconexão. Arquivos de vídeo não reconectam após o fim.
+
+As rotas autenticadas por HTTP Basic incluem:
+
+| Método | Rota | Ação |
+|---|---|---|
+| `GET` | `/api/cameras` | Lista câmeras e status sem expor as fontes |
+| `POST` | `/api/cameras/{id}/start` | Inicia uma câmera |
+| `POST` | `/api/cameras/{id}/stop` | Para uma câmera |
+| `GET` | `/api/cameras/{id}/status` | Consulta status, FPS e última detecção |
+| `GET` | `/api/cameras/{id}/video` | Abre o stream MJPEG da câmera |
+
+Ids desconhecidos retornam `404`. As rotas anteriores `/api/status`,
+`/api/iniciar`, `/api/parar` e `/video` continuam disponíveis e apontam para a
+primeira câmera configurada. A galeria aceita `camera_id` em `/api/imagens`;
+capturas novas incluem o id no nome, e imagens antigas continuam listadas sem
+filtro.
 
 O diretório de imagens precisa existir ou ser criável pelo usuário que executa
 a aplicação. Para salvar em um compartilhamento Samba, monte-o no sistema
