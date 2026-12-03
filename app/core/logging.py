@@ -13,7 +13,10 @@ def redact_sensitive_urls(value: Any) -> Any:
     if isinstance(value, str):
         return _RTSP_CREDENTIALS.sub(r"\1[REDACTED]@", value)
     if isinstance(value, dict):
-        return {key: redact_sensitive_urls(item) for key, item in value.items()}
+        return {
+            redact_sensitive_urls(key): redact_sensitive_urls(item)
+            for key, item in value.items()
+        }
     if isinstance(value, tuple):
         return tuple(redact_sensitive_urls(item) for item in value)
     if isinstance(value, list):

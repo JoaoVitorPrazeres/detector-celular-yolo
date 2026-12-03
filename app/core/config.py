@@ -13,6 +13,15 @@ class CameraConfig(BaseModel):
     name: str = Field(min_length=1)
     source: str = Field(min_length=1)
 
+    @field_validator("source", mode="before")
+    @classmethod
+    def normalize_webcam_index(cls, value: object) -> object:
+        if isinstance(value, int) and not isinstance(value, bool):
+            if value < 0:
+                raise ValueError("O índice da webcam não pode ser negativo.")
+            return str(value)
+        return value
+
     @field_validator("name", "source")
     @classmethod
     def reject_blank_values(cls, value: str) -> str:

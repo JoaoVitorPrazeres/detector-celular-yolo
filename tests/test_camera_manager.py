@@ -128,6 +128,12 @@ def test_settings_preserve_single_camera_source_compatibility() -> None:
     ] == [("camera-1", "Câmera 1", "rtsp://camera.local/live")]
 
 
+def test_camera_config_accepts_numeric_webcam_indices() -> None:
+    camera = CameraConfig(id="webcam", name="Webcam", source=0)
+
+    assert camera.source == "0"
+
+
 def test_two_camera_services_run_simultaneously() -> None:
     first, first_source, first_detector = _make_camera("front")
     second, second_source, second_detector = _make_camera("side")

@@ -175,6 +175,7 @@ class DetectionService:
 
         last_version = 0
         latest_detections: Sequence[Detection] = ()
+        processed_frame_count = 0
         frame_count = 0
         last_fps_update = time.monotonic()
         last_saved_at = float("-inf")
@@ -198,8 +199,9 @@ class DetectionService:
 
             if frame is None:
                 continue
+            processed_frame_count += 1
             should_detect = (
-                last_version % self._settings.process_every_n_frames == 0
+                processed_frame_count % self._settings.process_every_n_frames == 0
             )
             latest_detections, last_saved_at = self._process_frame(
                 frame,

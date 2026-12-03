@@ -248,7 +248,11 @@ def test_live_source_detection_uses_latest_frame_without_queueing_old_frames() -
 
     source = FastLiveSource()
     detector = SlowDetector()
-    service, _, _, annotator, _, _ = make_service(source=source, detector=detector)
+    service, _, _, annotator, _, _ = make_service(
+        source=source,
+        detector=detector,
+        process_every_n_frames=4,
+    )
 
     service.start()
     assert detector.saw_latest.wait(timeout=2)
@@ -260,6 +264,8 @@ def test_live_source_detection_uses_latest_frame_without_queueing_old_frames() -
     assert detector.frames[-1] == 80
     assert len(annotator.calls) < source.frames_read
     assert source.released
+
+
 def test_live_source_reconnects_with_progressive_backoff_and_hides_credentials(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
