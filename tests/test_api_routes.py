@@ -9,10 +9,11 @@ from fastapi.testclient import TestClient
 
 from app.api.application import create_app
 from app.api.runtime import ApiRuntime
-from app.core.config import Settings
+from app.core.config import CameraConfig, Settings
 from app.domain.entities import DetectionStatus
 from app.domain.interfaces import ImageRepository
 from app.infrastructure.image_repository import FileSystemImageRepository
+from app.services.camera_manager import CameraManager, ManagedCamera
 from app.services.detection_service import DetectionService
 from app.services.frame_publisher import FramePublisher
 
@@ -70,6 +71,46 @@ def api_client(tmp_path: Path) -> Iterator[tuple[TestClient, FakeDetectionServic
     with TestClient(app) as client:
         client.auth = ("operator", "correct horse")
         yield client, service
+
+
+@pytest.fixture
+def multi_camera_client(
+    tmp_path: Path,
+) -> Iterator[tuple[TestClient, list[FakeDetectionService]]]:
+    services = [FakeDetectionService(), FakeDetectionService()]
+    publishers = [FramePublisher(), FramePublisher()]
+    configs = [
+        CameraConfig(id="front", name="Entrada frontal", source="0"),
+        CameraConfig(id="side", name="Entrada lateral", source="rtsp://user:pass@camera"),
+    ]
+    cameras = [
+        ManagedCamera(
+            config,
+            cast(DetectionService, service),
+            publisher,
+        )
+        for config, service, publisher in zip(configs, services, publishers)
+    ]
+    manager = CameraManager(cameras)
+    repository = FileSystemImageRepository(tmp_path)
+    runtime = ApiRuntime(
+        cast(DetectionService, services[0]),
+        cast(ImageRepository, repository),
+        publishers[0],
+        manager,
+    )
+    app = create_app(
+        Settings(
+            auth_username="operator",
+            auth_password="correct horse",
+            cameras=configs,
+            image_directory=tmp_path,
+        ),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+    with TestClient(app) as client:
+        client.auth = ("operator", "correct horse")
+        yield client, services
 
 
 def test_routes_require_basic_auth(tmp_path: Path) -> None:
@@ -186,6 +227,100 @@ def test_status_endpoint_returns_detection_state(
         "last_detection_at": "2026-01-02T00:00:00Z",
         "error": None,
     }
+
+
+def test_camera_list_returns_status_without_exposing_source_urls(
+    multi_camera_client: tuple[TestClient, list[FakeDetectionService]],
+) -> None:
+    client, _ = multi_camera_client
+
+    response = client.get("/api/cameras")
+
+    assert response.status_code == 200
+    cameras = response.json()
+    assert [(camera["id"], camera["name"]) for camera in cameras] == [
+        ("front", "Entrada frontal"),
+        ("side", "Entrada lateral"),
+    ]
+    assert all(camera["running"] is False for camera in cameras)
+    assert "source" not in cameras[0]
+    assert "user" not in repr(cameras)
+    assert "pass" not in repr(cameras)
+
+
+def test_camera_status_redacts_rtsp_credentials(
+    multi_camera_client: tuple[TestClient, list[FakeDetectionService]],
+) -> None:
+    client, services = multi_camera_client
+    services[0].error = "Failed at rtsp://operator:secret@camera.local/live"
+
+    response = client.get("/api/cameras/front/status")
+
+    assert response.status_code == 200
+    assert "operator" not in response.text
+    assert "secret" not in response.text
+    assert "rtsp://[REDACTED]@camera.local/live" in response.text
+
+
+def test_camera_controls_and_video_are_independent(
+    multi_camera_client: tuple[TestClient, list[FakeDetectionService]],
+) -> None:
+    client, services = multi_camera_client
+    runtime = client.app.state.runtime
+    front_publisher = runtime.camera_manager.get_camera("front").frame_publisher
+    front_publisher.publish(b"front-jpeg")
+
+    started = client.post("/api/cameras/front/start")
+    front_status = client.get("/api/cameras/front/status")
+    side_status = client.get("/api/cameras/side/status")
+    stopped = client.post("/api/cameras/front/stop")
+    with client.stream("GET", "/api/cameras/front/video") as response:
+        first_chunk = next(response.iter_raw())
+
+    assert started.json() == {"running": True, "changed": True}
+    assert front_status.json()["running"] is True
+    assert side_status.json()["running"] is False
+    assert stopped.json() == {"running": False, "changed": True}
+    assert services[0].running is False
+    assert services[1].running is False
+    assert response.status_code == 200
+    assert b"front-jpeg" in first_chunk
+
+
+def test_unknown_camera_routes_return_404(
+    multi_camera_client: tuple[TestClient, list[FakeDetectionService]],
+) -> None:
+    client, _ = multi_camera_client
+    responses = [
+        client.get("/api/cameras/missing/status"),
+        client.post("/api/cameras/missing/start"),
+        client.post("/api/cameras/missing/stop"),
+        client.get("/api/cameras/missing/video"),
+    ]
+
+    assert [response.status_code for response in responses] == [404, 404, 404, 404]
+
+
+def test_camera_routes_require_basic_auth(
+    multi_camera_client: tuple[TestClient, list[FakeDetectionService]],
+) -> None:
+    client, _ = multi_camera_client
+    client.auth = None
+    responses = [
+        client.get("/api/cameras"),
+        client.get("/api/cameras/front/status"),
+        client.post("/api/cameras/front/start"),
+        client.post("/api/cameras/front/stop"),
+        client.get("/api/cameras/front/video"),
+    ]
+
+    assert [response.status_code for response in responses] == [
+        401,
+        401,
+        401,
+        401,
+        401,
+    ]
 
 
 def test_start_and_stop_endpoints_are_idempotent(
@@ -338,6 +473,35 @@ def test_gallery_filters_by_datetime_range(tmp_path: Path) -> None:
     assert response.status_code == 200
     assert [image["name"] for image in response.json()["items"]] == ["selected.jpg"]
     assert invalid_range.status_code == 422
+
+
+def test_gallery_filters_by_camera_id(tmp_path: Path) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    captured_at = datetime(2026, 1, 2, tzinfo=UTC)
+    repository.save("celular_detectado_front_capture.jpg", b"front", captured_at)
+    repository.save("celular_detectado_side_capture.jpg", b"side", captured_at)
+    repository.save("legacy.jpg", b"legacy", captured_at)
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        cast(ImageRepository, repository),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(auth_username="operator", auth_password="secret"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        client.auth = ("operator", "secret")
+        response = client.get("/api/imagens?camera_id=front")
+        invalid_id = client.get("/api/imagens?camera_id=../front")
+
+    assert response.status_code == 200
+    assert [item["camera_id"] for item in response.json()["items"]] == ["front"]
+    assert [
+        item["name"] for item in response.json()["items"]
+    ] == ["celular_detectado_front_capture.jpg"]
+    assert invalid_id.status_code == 422
 
 
 def test_video_endpoint_streams_published_mjpeg_frame(

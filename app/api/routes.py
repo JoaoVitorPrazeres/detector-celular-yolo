@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -10,15 +10,81 @@ from fastapi.responses import FileResponse, StreamingResponse
 from app.api.dependencies import AuthenticatedUser, RuntimeDependency
 from app.api.runtime import ApiRuntime
 from app.api.schemas import (
+    CameraStatusResponse,
     DetectionActionResponse,
     DetectionStatusResponse,
     ErrorResponse,
     ImageItem,
     ImagePage,
 )
+from app.core.config import CameraConfig
+from app.core.logging import redact_sensitive_urls
+from app.domain.entities import DetectionStatus
+from app.services.camera_manager import ManagedCamera
+from app.services.frame_publisher import FramePublisher
 
 router = APIRouter()
 _STATIC_DIRECTORY = Path(__file__).resolve().parents[1] / "static"
+
+
+def _configured_cameras(
+    runtime: ApiRuntime,
+    request: Request,
+) -> Sequence[ManagedCamera]:
+    if runtime.camera_manager is not None:
+        return runtime.camera_manager.list_cameras()
+    camera_config = request.app.state.settings.configured_cameras[0]
+    return (
+        ManagedCamera(
+            camera_config,
+            runtime.service,
+            runtime.frame_publisher,
+        ),
+    )
+
+
+def _get_camera(
+    runtime: ApiRuntime,
+    request: Request,
+    camera_id: str,
+) -> ManagedCamera | None:
+    if runtime.camera_manager is not None:
+        return runtime.camera_manager.get_camera(camera_id)
+    camera_config: CameraConfig = request.app.state.settings.configured_cameras[0]
+    if camera_id != camera_config.id:
+        return None
+    return ManagedCamera(camera_config, runtime.service, runtime.frame_publisher)
+
+
+def _require_camera(
+    runtime: ApiRuntime,
+    request: Request,
+    camera_id: str,
+) -> ManagedCamera:
+    camera = _get_camera(runtime, request, camera_id)
+    if camera is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Câmera não encontrada.",
+        )
+    return camera
+
+
+def _status_response(camera: ManagedCamera) -> CameraStatusResponse:
+    current: DetectionStatus = camera.service.status()
+    return CameraStatusResponse(
+        id=camera.config.id,
+        name=camera.config.name,
+        running=current.running,
+        fps=current.fps,
+        last_detection_at=current.last_detection_at,
+        error=redact_sensitive_urls(current.error),
+    )
+
+
+def _default_camera(runtime: ApiRuntime, request: Request) -> ManagedCamera:
+    default_id = request.app.state.settings.configured_cameras[0].id
+    return _require_camera(runtime, request, default_id)
 
 
 @router.get("/", include_in_schema=False)
@@ -37,6 +103,108 @@ def static_asset(filename: str, _user: AuthenticatedUser) -> FileResponse:
 
 
 @router.get(
+    "/api/cameras",
+    response_model=list[CameraStatusResponse],
+    responses={401: {"model": ErrorResponse}},
+)
+def list_cameras(
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+    request: Request,
+) -> list[CameraStatusResponse]:
+    return [
+        _status_response(camera)
+        for camera in _configured_cameras(runtime, request)
+    ]
+
+
+@router.post(
+    "/api/cameras/{camera_id}/start",
+    response_model=DetectionActionResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def start_camera(
+    camera_id: str,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+    request: Request,
+) -> DetectionActionResponse:
+    camera = _require_camera(runtime, request, camera_id)
+    try:
+        changed = camera.service.start()
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=redact_sensitive_urls(str(error)),
+        ) from error
+    return DetectionActionResponse(running=True, changed=changed)
+
+
+@router.post(
+    "/api/cameras/{camera_id}/stop",
+    response_model=DetectionActionResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def stop_camera(
+    camera_id: str,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+    request: Request,
+) -> DetectionActionResponse:
+    camera = _require_camera(runtime, request, camera_id)
+    try:
+        changed = camera.service.stop()
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=redact_sensitive_urls(str(error)),
+        ) from error
+    return DetectionActionResponse(running=False, changed=changed)
+
+
+@router.get(
+    "/api/cameras/{camera_id}/status",
+    response_model=CameraStatusResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+    },
+)
+def get_camera_status(
+    camera_id: str,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+    request: Request,
+) -> CameraStatusResponse:
+    return _status_response(_require_camera(runtime, request, camera_id))
+
+
+@router.get(
+    "/api/cameras/{camera_id}/video",
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+    },
+)
+def camera_video_stream(
+    camera_id: str,
+    request: Request,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+) -> StreamingResponse:
+    camera = _require_camera(runtime, request, camera_id)
+    return _video_response(request, camera.frame_publisher)
+
+
+@router.get(
     "/api/status",
     response_model=DetectionStatusResponse,
     responses={401: {"model": ErrorResponse}},
@@ -44,13 +212,14 @@ def static_asset(filename: str, _user: AuthenticatedUser) -> FileResponse:
 def get_status(
     _user: AuthenticatedUser,
     runtime: RuntimeDependency,
+    request: Request,
 ) -> DetectionStatusResponse:
-    current = runtime.service.status()
+    current = _default_camera(runtime, request).service.status()
     return DetectionStatusResponse(
         running=current.running,
         fps=current.fps,
         last_detection_at=current.last_detection_at,
-        error=current.error,
+        error=redact_sensitive_urls(current.error),
     )
 
 
@@ -65,13 +234,15 @@ def get_status(
 def start_detection(
     _user: AuthenticatedUser,
     runtime: RuntimeDependency,
+    request: Request,
 ) -> DetectionActionResponse:
+    camera = _default_camera(runtime, request)
     try:
-        changed = runtime.service.start()
+        changed = camera.service.start()
     except RuntimeError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(error),
+            detail=redact_sensitive_urls(str(error)),
         ) from error
     return DetectionActionResponse(running=True, changed=changed)
 
@@ -87,13 +258,15 @@ def start_detection(
 def stop_detection(
     _user: AuthenticatedUser,
     runtime: RuntimeDependency,
+    request: Request,
 ) -> DetectionActionResponse:
+    camera = _default_camera(runtime, request)
     try:
-        changed = runtime.service.stop()
+        changed = camera.service.stop()
     except RuntimeError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(error),
+            detail=redact_sensitive_urls(str(error)),
         ) from error
     return DetectionActionResponse(running=False, changed=changed)
 
@@ -110,6 +283,10 @@ def list_images(
     limit: int = Query(default=24, ge=1, le=100),
     start: Annotated[datetime | None, Query()] = None,
     end: Annotated[datetime | None, Query()] = None,
+    camera_id: Annotated[
+        str | None,
+        Query(min_length=1, pattern=r"^[A-Za-z0-9_-]+$"),
+    ] = None,
 ) -> ImagePage:
     if start is not None and start.utcoffset() is None:
         raise HTTPException(
@@ -127,7 +304,13 @@ def list_images(
             detail="A data inicial deve ser anterior à data final.",
         )
 
-    images = runtime.image_repository.list_images(offset, limit, start, end)
+    images = runtime.image_repository.list_images(
+        offset,
+        limit,
+        start,
+        end,
+        camera_id=camera_id,
+    )
     return ImagePage(
         items=[
             ImageItem(
@@ -135,6 +318,7 @@ def list_images(
                 path=image.relative_path,
                 captured_at=image.captured_at,
                 size_bytes=image.size_bytes,
+                camera_id=image.camera_id,
             )
             for image in images
         ],
@@ -179,11 +363,14 @@ def get_image(
     return Response(content=image_data, media_type=media_type)
 
 
-async def _mjpeg_stream(request: Request, runtime: ApiRuntime) -> AsyncIterator[bytes]:
+async def _mjpeg_stream(
+    request: Request,
+    frame_publisher: FramePublisher,
+) -> AsyncIterator[bytes]:
     version = 0
     while not await request.is_disconnected():
         published = await asyncio.to_thread(
-            runtime.frame_publisher.wait_for_frame,
+            frame_publisher.wait_for_frame,
             after_version=version,
             timeout=0.5,
         )
@@ -200,6 +387,17 @@ async def _mjpeg_stream(request: Request, runtime: ApiRuntime) -> AsyncIterator[
         )
 
 
+def _video_response(
+    request: Request,
+    frame_publisher: FramePublisher,
+) -> StreamingResponse:
+    return StreamingResponse(
+        _mjpeg_stream(request, frame_publisher),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
 @router.get(
     "/video",
     responses={401: {"model": ErrorResponse}},
@@ -209,8 +407,5 @@ def video_stream(
     _user: AuthenticatedUser,
     runtime: RuntimeDependency,
 ) -> StreamingResponse:
-    return StreamingResponse(
-        _mjpeg_stream(request, runtime),
-        media_type="multipart/x-mixed-replace; boundary=frame",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-    )
+    camera = _default_camera(runtime, request)
+    return _video_response(request, camera.frame_publisher)
