@@ -6,6 +6,7 @@ import pytest
 
 from app.core.logging import JsonLogFormatter
 from app.infrastructure.frame_source import (
+    HTTPFrameSource,
     RTSPFrameSource,
     VideoFileFrameSource,
     WebcamFrameSource,
@@ -20,6 +21,8 @@ from app.infrastructure.frame_source import (
         ("2", WebcamFrameSource),
         ("./videos/sample.mp4", VideoFileFrameSource),
         ("rtsp://camera.local/live", RTSPFrameSource),
+        ("http://camera.local:8080/video", HTTPFrameSource),
+        ("https://camera.local:8443/video", HTTPFrameSource),
     ],
 )
 def test_factory_selects_source(value: str, expected_type: type) -> None:
@@ -112,3 +115,29 @@ def test_json_logs_redact_rtsp_user_information() -> None:
     assert "secret" not in formatted
     assert "operator" not in formatted
     assert "rtsp://[REDACTED]@camera.local/live" in formatted
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://operator:secret@camera.local/video",
+        "https://operator:secret@camera.local/video",
+    ],
+)
+def test_json_logs_redact_http_url_user_information(url: str) -> None:
+    record = logging.LogRecord(
+        "test",
+        logging.ERROR,
+        __file__,
+        1,
+        f"Could not open {url}",
+        (),
+        None,
+    )
+    record.camera_url = url
+
+    formatted = JsonLogFormatter().format(record)
+
+    assert "secret" not in formatted
+    assert "operator" not in formatted
+    assert "[REDACTED]@camera.local" in formatted

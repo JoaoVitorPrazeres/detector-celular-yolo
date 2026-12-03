@@ -163,6 +163,20 @@ def test_camera_manager_adds_and_removes_stopped_camera() -> None:
     assert manager.get_camera("side") is None
 
 
+def test_camera_manager_replaces_only_a_stopped_camera() -> None:
+    original, _, _ = _make_camera("front")
+    replacement, _, _ = _make_camera("front")
+    manager = CameraManager([original])
+
+    assert manager.replace_camera("front", replacement) is original
+    assert manager.get_camera("front") is replacement
+
+    replacement.service.start()
+    with pytest.raises(RuntimeError, match="Pare"):
+        manager.replace_camera("front", original)
+    manager.stop_all()
+
+
 def test_two_camera_services_run_simultaneously() -> None:
     first, first_source, first_detector = _make_camera("front")
     second, second_source, second_detector = _make_camera("side")

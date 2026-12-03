@@ -70,3 +70,26 @@ def test_repository_removes_camera_entry(tmp_path: Path) -> None:
     repository.remove("front")
 
     assert [camera.id for camera in repository.load()] == ["side"]
+
+
+def test_repository_updates_camera_connection_without_changing_its_id(
+    tmp_path: Path,
+) -> None:
+    repository = CameraConfigRepository(tmp_path / "cameras.json")
+    repository.add(CameraConfig(id="front", name="Front", source="0"))
+
+    updated = CameraConfig(
+        id="front",
+        name="Front entrance",
+        source="rtsp://operator:secret@camera.local/live",
+    )
+    repository.update(updated)
+
+    assert repository.load() == (updated,)
+
+
+def test_repository_rejects_update_for_unmanaged_camera(tmp_path: Path) -> None:
+    repository = CameraConfigRepository(tmp_path / "cameras.json")
+
+    with pytest.raises(ValueError, match="interface"):
+        repository.update(CameraConfig(id="env", name="Environment", source="0"))

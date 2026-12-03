@@ -293,6 +293,7 @@ def test_camera_list_returns_status_without_exposing_source_urls(
         ("side", "Entrada lateral"),
     ]
     assert all(camera["running"] is False for camera in cameras)
+    assert all(camera["editable"] is False for camera in cameras)
     assert "source" not in cameras[0]
     assert "user" not in repr(cameras)
     assert "pass" not in repr(cameras)
@@ -398,6 +399,7 @@ def test_add_camera_registers_and_persists_usb_camera(
         "fps": 12.5,
         "last_detection_at": "2026-01-02T00:00:00Z",
         "error": None,
+        "editable": True,
     }
     assert runtime.camera_manager.get_camera("usb-front").config.source == "2"
     assert camera_repository.load() == (
@@ -438,6 +440,65 @@ def test_add_camera_persists_rtsp_source_without_exposing_credentials(
     assert listed.status_code == 200
     assert "operator" not in listed.text
     assert "very-secret" not in listed.text
+
+
+@pytest.mark.parametrize(
+    ("source_type", "stream_url"),
+    [
+        ("http", "http://operator:very-secret@camera.local:8080/video"),
+        ("https", "https://operator:very-secret@camera.local:8443/video"),
+    ],
+)
+def test_add_camera_persists_http_stream_without_exposing_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+    source_type: str,
+    stream_url: str,
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": f"network-{source_type}",
+            "name": f"{source_type.upper()} camera",
+            "source_type": source_type,
+            "stream_url": stream_url,
+        },
+    )
+
+    assert response.status_code == 201
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert (
+        runtime.camera_manager.get_camera(f"network-{source_type}").config.source
+        == stream_url
+    )
+    assert camera_repository.load()[0].source == stream_url
+
+
+def test_add_camera_rejects_mismatched_http_scheme_without_echoing_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "network-http",
+            "name": "HTTP camera",
+            "source_type": "http",
+            "stream_url": "https://operator:very-secret@camera.local/video",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert camera_repository.load() == ()
 
 
 def test_add_camera_rejects_duplicate_ids(
@@ -503,6 +564,203 @@ def test_add_camera_requires_authentication(
     )
 
     assert response.status_code == 401
+
+
+def test_update_camera_changes_rtsp_source_without_exposing_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+    added = client.post(
+        "/api/cameras",
+        json={
+            "id": "network",
+            "name": "Network camera",
+            "source_type": "usb",
+            "usb_index": 1,
+        },
+    )
+
+    response = client.patch(
+        "/api/cameras/network",
+        json={
+            "name": "Warehouse",
+            "source_type": "rtsp",
+            "rtsp_url": "rtsp://operator:very-secret@camera.local/live",
+        },
+    )
+
+    assert added.status_code == 201
+    assert response.status_code == 200
+    assert response.json()["name"] == "Warehouse"
+    assert response.json()["editable"] is True
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert (
+        runtime.camera_manager.get_camera("network").config.source
+        == "rtsp://operator:very-secret@camera.local/live"
+    )
+    assert camera_repository.load()[0].source == (
+        "rtsp://operator:very-secret@camera.local/live"
+    )
+
+
+def test_update_camera_preserves_connection_when_source_is_omitted(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+    client.post(
+        "/api/cameras",
+        json={
+            "id": "network",
+            "name": "Network camera",
+            "source_type": "rtsp",
+            "rtsp_url": "rtsp://operator:secret@camera.local/live",
+        },
+    )
+
+    response = client.patch(
+        "/api/cameras/network",
+        json={"name": "Renamed camera"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed camera"
+    assert "secret" not in response.text
+    assert runtime.camera_manager.get_camera("network").config.source == (
+        "rtsp://operator:secret@camera.local/live"
+    )
+    assert camera_repository.load()[0].name == "Renamed camera"
+
+
+def test_update_camera_changes_usb_index(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+    client.post(
+        "/api/cameras",
+        json={
+            "id": "usb-front",
+            "name": "USB frontal",
+            "source_type": "usb",
+            "usb_index": 0,
+        },
+    )
+
+    response = client.patch(
+        "/api/cameras/usb-front",
+        json={"name": "USB frontal", "source_type": "usb", "usb_index": 2},
+    )
+
+    assert response.status_code == 200
+    assert runtime.camera_manager.get_camera("usb-front").config.source == "2"
+    assert camera_repository.load()[0].source == "2"
+
+
+def test_update_and_remove_reject_environment_cameras(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+
+    update = client.patch(
+        "/api/cameras/configured",
+        json={"name": "Changed"},
+    )
+    remove = client.delete("/api/cameras/configured")
+
+    assert update.status_code == 409
+    assert remove.status_code == 409
+    assert runtime.camera_manager.get_camera("configured") is not None
+    assert camera_repository.load() == ()
+
+
+def test_update_and_remove_require_camera_to_be_stopped(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+    client.post(
+        "/api/cameras",
+        json={
+            "id": "usb-front",
+            "name": "USB frontal",
+            "source_type": "usb",
+            "usb_index": 0,
+        },
+    )
+    client.post("/api/cameras/usb-front/start")
+
+    update = client.patch(
+        "/api/cameras/usb-front",
+        json={"name": "Updated"},
+    )
+    remove = client.delete("/api/cameras/usb-front")
+
+    assert update.status_code == 409
+    assert remove.status_code == 409
+    assert runtime.camera_manager.get_camera("usb-front") is not None
+    assert camera_repository.load()[0].name == "USB frontal"
+
+
+def test_remove_camera_deletes_runtime_and_persistent_configuration(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+    client.post(
+        "/api/cameras",
+        json={
+            "id": "usb-front",
+            "name": "USB frontal",
+            "source_type": "usb",
+            "usb_index": 0,
+        },
+    )
+
+    response = client.delete("/api/cameras/usb-front")
+
+    assert response.status_code == 204
+    assert runtime.camera_manager.get_camera("usb-front") is None
+    assert camera_repository.load() == ()
+    assert client.get("/api/cameras/usb-front/status").status_code == 404
+
+
+def test_update_and_remove_unknown_camera_return_404(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, _ = camera_admin_client
+
+    update = client.patch("/api/cameras/missing", json={"name": "Missing"})
+    remove = client.delete("/api/cameras/missing")
+
+    assert update.status_code == 404
+    assert remove.status_code == 404
+
+
+def test_update_and_remove_camera_require_authentication(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, _ = camera_admin_client
+    client.auth = None
+
+    update = client.patch("/api/cameras/configured", json={"name": "Changed"})
+    remove = client.delete("/api/cameras/configured")
+
+    assert update.status_code == 401
+    assert remove.status_code == 401
 
 
 def test_start_and_stop_endpoints_are_idempotent(

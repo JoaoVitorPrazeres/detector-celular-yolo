@@ -59,6 +59,19 @@ class CameraManager:
                 )
             self._cameras[camera.config.id] = camera
 
+    def replace_camera(self, camera_id: str, camera: ManagedCamera) -> ManagedCamera:
+        """Replace a stopped camera while preserving its position in the list."""
+        with self._lock:
+            current = self._cameras.get(camera_id)
+            if current is None:
+                raise KeyError(camera_id)
+            if current.service.status().running:
+                raise RuntimeError("Pare a câmera antes de editar sua conexão.")
+            if camera.config.id != camera_id:
+                raise ValueError("O id da câmera não pode ser alterado.")
+            self._cameras[camera_id] = camera
+            return current
+
     def remove_camera(self, camera_id: str) -> ManagedCamera | None:
         """Remove a camera that has not been started."""
         with self._lock:
@@ -68,6 +81,22 @@ class CameraManager:
             if camera.service.status().running:
                 raise RuntimeError("Não é possível remover uma câmera ativa.")
             return self._cameras.pop(camera_id)
+
+    def start_camera(self, camera_id: str) -> bool:
+        """Start a camera while serializing the operation with replacements."""
+        with self._lock:
+            camera = self._cameras.get(camera_id)
+            if camera is None:
+                raise KeyError(camera_id)
+            return camera.service.start()
+
+    def stop_camera(self, camera_id: str) -> bool:
+        """Stop a camera while serializing the operation with replacements."""
+        with self._lock:
+            camera = self._cameras.get(camera_id)
+            if camera is None:
+                raise KeyError(camera_id)
+            return camera.service.stop()
 
     def stop_all(self) -> None:
         """Stop every service, reporting failures after attempting all stops."""

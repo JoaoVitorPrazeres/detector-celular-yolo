@@ -8,7 +8,11 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, StreamingResponse
 
 from app.api.dependencies import AuthenticatedUser, RuntimeDependency
-from app.api.runtime import ApiRuntime
+from app.api.runtime import (
+    ApiRuntime,
+    CameraActiveError,
+    CameraNotEditableError,
+)
 from app.api.schemas import (
     AddCameraRequest,
     CameraStatusResponse,
@@ -17,6 +21,7 @@ from app.api.schemas import (
     ErrorResponse,
     ImageItem,
     ImagePage,
+    UpdateCameraRequest,
 )
 from app.core.config import CameraConfig
 from app.core.logging import redact_sensitive_urls
@@ -71,7 +76,10 @@ def _require_camera(
     return camera
 
 
-def _status_response(camera: ManagedCamera) -> CameraStatusResponse:
+def _status_response(
+    camera: ManagedCamera,
+    runtime: ApiRuntime,
+) -> CameraStatusResponse:
     current: DetectionStatus = camera.service.status()
     return CameraStatusResponse(
         id=camera.config.id,
@@ -80,6 +88,7 @@ def _status_response(camera: ManagedCamera) -> CameraStatusResponse:
         fps=current.fps,
         last_detection_at=current.last_detection_at,
         error=redact_sensitive_urls(current.error),
+        editable=runtime.is_dashboard_camera(camera.config.id),
     )
 
 
@@ -114,7 +123,7 @@ def list_cameras(
     request: Request,
 ) -> list[CameraStatusResponse]:
     return [
-        _status_response(camera)
+        _status_response(camera, runtime)
         for camera in _configured_cameras(runtime, request)
     ]
 
@@ -146,7 +155,94 @@ def add_camera(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(error),
         ) from error
-    return _status_response(camera)
+    return _status_response(camera, runtime)
+
+
+@router.patch(
+    "/api/cameras/{camera_id}",
+    response_model=CameraStatusResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def update_camera(
+    camera_id: str,
+    camera_request: UpdateCameraRequest,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+    request: Request,
+) -> CameraStatusResponse:
+    current = _require_camera(runtime, request, camera_id)
+    try:
+        updated = runtime.update_camera(
+            camera_request.to_camera_config(camera_id, current.config)
+        )
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Câmera não encontrada.",
+        ) from error
+    except CameraNotEditableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except CameraActiveError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=redact_sensitive_urls(str(error)),
+        ) from error
+    return _status_response(updated, runtime)
+
+
+@router.delete(
+    "/api/cameras/{camera_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def remove_camera(
+    camera_id: str,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+    request: Request,
+) -> Response:
+    _require_camera(runtime, request, camera_id)
+    try:
+        runtime.remove_camera(camera_id)
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Câmera não encontrada.",
+        ) from error
+    except CameraNotEditableError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except CameraActiveError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=redact_sensitive_urls(str(error)),
+        ) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
@@ -166,7 +262,16 @@ def start_camera(
 ) -> DetectionActionResponse:
     camera = _require_camera(runtime, request, camera_id)
     try:
-        changed = camera.service.start()
+        changed = (
+            runtime.start_camera(camera_id)
+            if runtime.camera_manager is not None
+            else camera.service.start()
+        )
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Câmera não encontrada.",
+        ) from error
     except RuntimeError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -192,7 +297,16 @@ def stop_camera(
 ) -> DetectionActionResponse:
     camera = _require_camera(runtime, request, camera_id)
     try:
-        changed = camera.service.stop()
+        changed = (
+            runtime.stop_camera(camera_id)
+            if runtime.camera_manager is not None
+            else camera.service.stop()
+        )
+    except KeyError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Câmera não encontrada.",
+        ) from error
     except RuntimeError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -215,7 +329,10 @@ def get_camera_status(
     runtime: RuntimeDependency,
     request: Request,
 ) -> CameraStatusResponse:
-    return _status_response(_require_camera(runtime, request, camera_id))
+    return _status_response(
+        _require_camera(runtime, request, camera_id),
+        runtime,
+    )
 
 
 @router.get(

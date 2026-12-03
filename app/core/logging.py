@@ -5,13 +5,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 _STANDARD_LOG_RECORD_ATTRIBUTES = set(logging.makeLogRecord({}).__dict__.keys())
-_RTSP_CREDENTIALS = re.compile(r"(?i)(rtsp://)[^\s/@?#]+@")
+_URL_CREDENTIALS = re.compile(r"(?i)((?:rtsp|https?)://)[^\s/@?#]+@")
 
 
 def redact_sensitive_urls(value: Any) -> Any:
-    """Redact RTSP URL user information from log and response values."""
+    """Redact network URL user information from log and response values."""
     if isinstance(value, str):
-        return _RTSP_CREDENTIALS.sub(r"\1[REDACTED]@", value)
+        return _URL_CREDENTIALS.sub(r"\1[REDACTED]@", value)
     if isinstance(value, dict):
         return {
             redact_sensitive_urls(key): redact_sensitive_urls(item)

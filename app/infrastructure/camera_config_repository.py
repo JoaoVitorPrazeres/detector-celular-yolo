@@ -52,6 +52,17 @@ class CameraConfigRepository:
                 raise ValueError("Uma câmera com esse id já está cadastrada.")
             self._write([*cameras, camera])
 
+    def update(self, camera: CameraConfig) -> None:
+        """Replace an existing camera configuration atomically."""
+        with self._lock:
+            cameras = list(self.load())
+            for index, existing in enumerate(cameras):
+                if existing.id == camera.id:
+                    cameras[index] = camera
+                    self._write(cameras)
+                    return
+            raise ValueError("A câmera não está cadastrada pela interface.")
+
     def remove(self, camera_id: str) -> None:
         """Remove a camera entry, used to roll back a failed registration."""
         with self._lock:
