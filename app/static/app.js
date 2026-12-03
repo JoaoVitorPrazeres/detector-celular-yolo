@@ -16,8 +16,6 @@ const elements = {
   cameraFormCancel: document.querySelector("#add-camera-cancel"),
   cameraFormSubmit: document.querySelector("#camera-form-submit"),
   cameraName: document.querySelector("#camera-name"),
-  cameraId: document.querySelector("#camera-id"),
-  cameraIdField: document.querySelector("#camera-id-field"),
   cameraSourceType: document.querySelector("#camera-source-type"),
   cameraUsbFields: document.querySelector("#camera-usb-fields"),
   cameraUsbIndex: document.querySelector("#camera-usb-index"),
@@ -413,13 +411,11 @@ function openCameraForm(cameraId = null) {
     ? "A URL atual não é exibida. Informe uma nova URL somente para trocar a conexão."
     : "As configurações serão salvas neste servidor.";
   elements.cameraFormHint.textContent = camera
-    ? "O ID da câmera não pode ser alterado."
+    ? `ID da câmera: ${camera.id}. O ID não pode ser alterado.`
     : "Depois de cadastrar, inicie a câmera no cartão correspondente.";
   elements.cameraFormSubmit.textContent = camera ? "Salvar alterações" : "Salvar câmera";
-  elements.cameraIdField.hidden = Boolean(camera);
   if (camera) {
     elements.cameraName.value = camera.name;
-    elements.cameraId.value = camera.id;
     elements.cameraSourceType.value = "keep";
     elements.cameraSourceType.querySelector('[value="keep"]').hidden = false;
   } else {
@@ -439,7 +435,6 @@ function closeCameraForm() {
   elements.cameraFormDescription.textContent = "As configurações serão salvas neste servidor.";
   elements.cameraFormHint.textContent = "Depois de cadastrar, inicie a câmera no cartão correspondente.";
   elements.cameraFormSubmit.textContent = "Salvar câmera";
-  elements.cameraIdField.hidden = false;
   elements.cameraSourceType.querySelector('[value="keep"]').hidden = true;
   elements.cameraSourceType.value = "usb";
   updateCameraSourceFields();
@@ -451,7 +446,6 @@ async function addCamera(event) {
 
   const sourceType = elements.cameraSourceType.value;
   const payload = { name: elements.cameraName.value.trim() };
-  if (!editingCameraId) payload.id = elements.cameraId.value.trim();
   if (sourceType !== "keep") {
     payload.source_type = sourceType;
     if (sourceType === "usb") {
@@ -641,7 +635,7 @@ async function refreshGallery({ resetOffset = false } = {}) {
 }
 
 elements.refresh.addEventListener("click", () => refreshGallery({ resetOffset: true }));
-elements.addCameraOpen.addEventListener("click", openCameraForm);
+elements.addCameraOpen.addEventListener("click", () => openCameraForm());
 elements.cameraFormCancel.addEventListener("click", closeCameraForm);
 elements.cameraSourceType.addEventListener("change", updateCameraSourceFields);
 elements.cameraForm.addEventListener("submit", addCamera);

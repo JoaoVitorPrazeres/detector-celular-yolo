@@ -1,3 +1,4 @@
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -51,33 +52,71 @@ class ApiRuntime:
             raise RuntimeError("O cadastro dinâmico de câmeras não está disponível.")
 
         with self._camera_add_lock:
-            if self.camera_manager.get_camera(config.id) is not None:
+            return self._add_camera_locked(config)
+
+    def add_camera_with_generated_id(self, name: str, source: str) -> ManagedCamera:
+        """Create a camera with the next available camera-N identifier."""
+        if self.camera_manager is None or self.camera_factory is None:
+            raise RuntimeError("O cadastro dinâmico de câmeras não está disponível.")
+
+        with self._camera_add_lock:
+            config = CameraConfig(
+                id=self._next_camera_id(),
+                name=name,
+                source=source,
+            )
+            return self._add_camera_locked(config)
+
+    def _add_camera_locked(self, config: CameraConfig) -> ManagedCamera:
+        if self.camera_manager is None or self.camera_factory is None:
+            raise RuntimeError("O cadastro dinâmico de câmeras não está disponível.")
+
+        if self.camera_manager.get_camera(config.id) is not None:
+            raise DuplicateCameraError(
+                "Uma câmera com esse id já está cadastrada."
+            )
+
+        camera = self.camera_factory(config)
+        repository = self.camera_config_repository
+        if repository is not None:
+            try:
+                repository.add(config)
+            except ValueError as error:
                 raise DuplicateCameraError(
                     "Uma câmera com esse id já está cadastrada."
-                )
+                ) from error
 
-            camera = self.camera_factory(config)
-            repository = self.camera_config_repository
+        try:
+            self.camera_manager.add_camera(camera)
+        except DuplicateCameraError:
             if repository is not None:
                 try:
-                    repository.add(config)
-                except ValueError as error:
-                    raise DuplicateCameraError(
-                        "Uma câmera com esse id já está cadastrada."
-                    ) from error
+                    repository.remove(config.id)
+                except (OSError, RuntimeError) as rollback_error:
+                    raise RuntimeError(
+                        "Não foi possível reverter a configuração da câmera."
+                    ) from rollback_error
+            raise
+        return camera
 
-            try:
-                self.camera_manager.add_camera(camera)
-            except DuplicateCameraError:
-                if repository is not None:
-                    try:
-                        repository.remove(config.id)
-                    except (OSError, RuntimeError) as rollback_error:
-                        raise RuntimeError(
-                            "Não foi possível reverter a configuração da câmera."
-                        ) from rollback_error
-                raise
-            return camera
+    def _next_camera_id(self) -> str:
+        """Allocate a numeric suffix after all environment and saved camera ids."""
+        if self.camera_manager is None:
+            raise RuntimeError("O gerenciamento de câmeras não está disponível.")
+
+        used_ids = {
+            camera.config.id for camera in self.camera_manager.list_cameras()
+        }
+        if self.camera_config_repository is not None:
+            used_ids.update(
+                camera.id for camera in self.camera_config_repository.load()
+            )
+        suffixes = (
+            int(match.group(1))
+            for camera_id in used_ids
+            if (match := re.fullmatch(r"camera-(\d+)", camera_id))
+        )
+        return f"camera-{max(suffixes, default=0) + 1}"
 
     def update_camera(self, config: CameraConfig) -> ManagedCamera:
         """Update a dashboard camera's source without exposing it through the API."""

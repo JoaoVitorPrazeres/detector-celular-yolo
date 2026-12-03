@@ -201,13 +201,13 @@ filtro.
 ### Adicionar câmeras pela interface
 
 Use **Adicionar câmera** no painel para cadastrar uma câmera conectada por USB
-ao computador que executa o servidor ou uma câmera de rede RTSP/HTTP/HTTPS. Informe um
-nome e um id único com letras, números, hífen ou sublinhado. Para USB, informe
-o índice OpenCV da câmera (normalmente `0` para a primeira); para rede, informe
-a URL completa do stream. Escolha RTSP, HTTP ou HTTPS conforme o endereço da
-câmera; o endpoint precisa ser um stream de vídeo compatível com OpenCV, não
-apenas uma página web. A aplicação não procura dispositivos nem varre a rede
-automaticamente.
+ao computador que executa o servidor ou uma câmera de rede RTSP/HTTP/HTTPS.
+Informe um nome; o sistema gera automaticamente um id sequencial `camera-N`
+que não colide com câmeras existentes. Para USB, informe o índice OpenCV da
+câmera (normalmente `0` para a primeira); para rede, informe a URL completa do
+stream. Escolha RTSP, HTTP ou HTTPS conforme o endereço da câmera; o endpoint
+precisa ser um stream de vídeo compatível com OpenCV, não apenas uma página web.
+A aplicação não procura dispositivos nem varre a rede automaticamente.
 
 O cadastro é salvo no arquivo indicado por `CAMERA_CONFIG_PATH` (por padrão,
 `.camera-config.json`) e carregado novamente quando o servidor reinicia. O

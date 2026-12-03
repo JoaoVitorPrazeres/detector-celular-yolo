@@ -80,10 +80,22 @@ class CameraConnectionRequest(BaseModel):
 
 
 class AddCameraRequest(CameraConnectionRequest):
-    id: str = Field(pattern=r"^[A-Za-z0-9_-]+$", min_length=1, max_length=64)
+    id: str | None = Field(
+        default=None,
+        pattern=r"^[A-Za-z0-9_-]+$",
+        min_length=1,
+        max_length=64,
+    )
 
-    def to_camera_config(self) -> CameraConfig:
-        return CameraConfig(id=self.id, name=self.name, source=self.source())
+    def to_camera_config(self, camera_id: str | None = None) -> CameraConfig:
+        resolved_id = camera_id or self.id
+        if resolved_id is None:
+            raise ValueError("O id da câmera deve ser definido pelo runtime.")
+        return CameraConfig(
+            id=resolved_id,
+            name=self.name,
+            source=self.source(),
+        )
 
 
 class UpdateCameraRequest(BaseModel):

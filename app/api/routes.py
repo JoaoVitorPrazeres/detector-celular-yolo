@@ -144,7 +144,14 @@ def add_camera(
     runtime: RuntimeDependency,
 ) -> CameraStatusResponse:
     try:
-        camera = runtime.add_camera(camera_request.to_camera_config())
+        camera = (
+            runtime.add_camera(camera_request.to_camera_config())
+            if camera_request.id is not None
+            else runtime.add_camera_with_generated_id(
+                camera_request.name,
+                camera_request.source(),
+            )
+        )
     except DuplicateCameraError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
