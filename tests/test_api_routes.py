@@ -196,6 +196,11 @@ def test_dashboard_and_static_assets_are_served_with_authentication(
     assert "refreshGallery" in script.text
     assert 'id="camera-form"' in dashboard.text
     assert 'id="camera-source-type"' in dashboard.text
+    assert 'id="camera-id"' not in dashboard.text
+    assert (
+        'elements.addCameraOpen.addEventListener("click", () => openCameraForm());'
+        in script.text
+    )
     assert "/api/cameras" in script.text
     assert unknown_asset.status_code == 404
 
@@ -409,6 +414,48 @@ def test_add_camera_registers_and_persists_usb_camera(
 
     assert started.status_code == 200
     assert started.json() == {"running": True, "changed": True}
+
+
+def test_add_camera_generates_unique_incremental_ids(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+    legacy_manual_id = client.post(
+        "/api/cameras",
+        json={
+            "id": "camera-1",
+            "name": "Legacy camera",
+            "source_type": "usb",
+            "usb_index": 0,
+        },
+    )
+    payload = {
+        "name": "USB camera",
+        "source_type": "usb",
+        "usb_index": 0,
+    }
+
+    first = client.post("/api/cameras", json=payload)
+    second = client.post("/api/cameras", json=payload)
+
+    assert legacy_manual_id.status_code == 201
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["id"] == "camera-2"
+    assert second.json()["id"] == "camera-3"
+    assert [camera.id for camera in camera_repository.load()] == [
+        "camera-1",
+        "camera-2",
+        "camera-3",
+    ]
+    assert [camera.config.id for camera in runtime.camera_manager.list_cameras()] == [
+        "configured",
+        "camera-1",
+        "camera-2",
+        "camera-3",
+    ]
 
 
 def test_add_camera_persists_rtsp_source_without_exposing_credentials(
