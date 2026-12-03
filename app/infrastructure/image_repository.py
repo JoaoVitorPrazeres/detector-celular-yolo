@@ -18,15 +18,25 @@ class FileSystemImageRepository:
         self._directory = directory.expanduser().resolve()
         self._directory.mkdir(parents=True, exist_ok=True)
 
-    def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
-        relative_path = (Path(captured_at.strftime("%Y/%m/%d")) / name).as_posix()
+    def save(
+        self,
+        name: str,
+        image_data: bytes,
+        captured_at: datetime,
+        camera_id: str | None = None,
+    ) -> StoredImage:
+        if camera_id is not None and re.fullmatch(r"[A-Za-z0-9_-]+", camera_id) is None:
+            raise ValueError("ID de câmera inválido.")
+        directory_parts = [camera_id] if camera_id is not None else []
+        directory_parts.extend(captured_at.strftime("%Y/%m/%d").split("/"))
+        relative_path = (Path(*directory_parts) / name).as_posix()
         path = self._image_path(relative_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.exists():
             raise FileExistsError(f"A imagem já existe: {name}")
 
         path.write_bytes(image_data)
-        return StoredImage(name, captured_at, len(image_data), relative_path)
+        return StoredImage(name, captured_at, len(image_data), relative_path, camera_id)
 
     def list_images(
         self,
@@ -74,16 +84,28 @@ class FileSystemImageRepository:
             raise ValueError("Nome de imagem inválido.")
 
         parts = relative_path.split("/")
+        if any(part in {"", ".", ".."} for part in parts) or len(parts) not in {
+            1,
+            4,
+            5,
+        }:
+            raise ValueError("Nome de imagem inválido.")
         if (
-            any(part in {"", ".", ".."} for part in parts)
-            or len(parts) not in {1, 4}
-            or Path(parts[-1]).name != parts[-1]
+            Path(parts[-1]).name != parts[-1]
             or Path(parts[-1]).suffix.lower() not in self._ALLOWED_SUFFIXES
         ):
             raise ValueError("Nome de imagem inválido.")
 
+        date_parts: list[str] | None = None
         if len(parts) == 4:
-            year, month, day = parts[:3]
+            date_parts = parts[:3]
+        elif len(parts) == 5:
+            if re.fullmatch(r"[A-Za-z0-9_-]+", parts[0]) is None:
+                raise ValueError("Caminho de câmera inválido.")
+            date_parts = parts[1:4]
+
+        if date_parts is not None:
+            year, month, day = date_parts
             if (
                 len(year) != 4
                 or len(month) != 2
@@ -94,7 +116,7 @@ class FileSystemImageRepository:
             ):
                 raise ValueError("Caminho de imagem inválido.")
             try:
-                datetime.strptime("/".join(parts[:3]), "%Y/%m/%d")
+                datetime.strptime("/".join(date_parts), "%Y/%m/%d")
             except ValueError as error:
                 raise ValueError("Caminho de imagem inválido.") from error
 
@@ -115,12 +137,19 @@ class FileSystemImageRepository:
 
     def _metadata(self, path: Path) -> StoredImage:
         stat = path.stat()
+        relative_path = path.relative_to(self._directory)
+        relative_parts = relative_path.parts
+        camera_id = (
+            relative_parts[0]
+            if len(relative_parts) == 5
+            else self._camera_id(path.name)
+        )
         return StoredImage(
             name=path.name,
             captured_at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
             size_bytes=stat.st_size,
-            relative_path=path.relative_to(self._directory).as_posix(),
-            camera_id=self._camera_id(path.name),
+            relative_path=relative_path.as_posix(),
+            camera_id=camera_id,
         )
 
     def _camera_id(self, name: str) -> str | None:

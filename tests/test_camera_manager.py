@@ -63,8 +63,14 @@ class FakeAnnotator:
 
 
 class FakeRepository:
-    def save(self, name: str, image_data: bytes, captured_at: datetime) -> StoredImage:
-        return StoredImage(name, captured_at, len(image_data), name)
+    def save(
+        self,
+        name: str,
+        image_data: bytes,
+        captured_at: datetime,
+        camera_id: str | None = None,
+    ) -> StoredImage:
+        return StoredImage(name, captured_at, len(image_data), name, camera_id)
 
     def list_images(
         self,
