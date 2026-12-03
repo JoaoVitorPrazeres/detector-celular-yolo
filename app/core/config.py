@@ -1,8 +1,25 @@
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class CameraConfig(BaseModel):
+    """Configuration for one video source."""
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    name: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+
+    @field_validator("name", "source")
+    @classmethod
+    def reject_blank_values(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("O valor não pode estar vazio.")
+        return normalized
 
 
 class Settings(BaseSettings):
@@ -17,6 +34,7 @@ class Settings(BaseSettings):
     )
 
     camera_source: str = "0"
+    cameras: list[CameraConfig] | None = None
     model_path: Path = Path("models/yolo11n.pt")
     image_directory: Path = Path("/srv/compartilhada")
     confidence: float = Field(default=0.25, ge=0.0, le=1.0)
@@ -28,3 +46,27 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
+    @model_validator(mode="after")
+    def validate_camera_ids(self) -> Self:
+        if self.cameras is None:
+            return self
+        if not self.cameras:
+            raise ValueError("Configure ao menos uma câmera.")
+        ids = [camera.id for camera in self.cameras]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Os ids das câmeras precisam ser únicos.")
+        return self
+
+    @property
+    def configured_cameras(self) -> list[CameraConfig]:
+        """Return configured cameras or a backward-compatible single camera."""
+        if self.cameras is not None:
+            return self.cameras
+        return [
+            CameraConfig(
+                id="camera-1",
+                name="Câmera 1",
+                source=self.camera_source,
+            )
+        ]

@@ -8,6 +8,8 @@ from .entities import Detection, StoredImage
 class FrameSource(Protocol):
     """Source of frames, such as a webcam, video file, or RTSP stream."""
 
+    is_live: bool
+
     def open(self) -> None:
         """Open the configured frame source."""
 
@@ -47,6 +49,7 @@ class ImageRepository(Protocol):
         limit: int,
         start: datetime | None = None,
         end: datetime | None = None,
+        camera_id: str | None = None,
     ) -> Sequence[StoredImage]:
         """Return image metadata, newest first, for a page."""
 

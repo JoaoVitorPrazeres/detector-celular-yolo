@@ -9,8 +9,9 @@ from app.domain.interfaces import FrameSource
 class OpenCVFrameSource:
     """OpenCV-backed frame source shared by webcams, files, and RTSP."""
 
-    def __init__(self, source: int | str) -> None:
+    def __init__(self, source: int | str, is_live: bool = False) -> None:
         self._source = source
+        self.is_live = is_live
         self._capture: cv2.VideoCapture | None = None
 
     def open(self) -> None:
@@ -20,9 +21,7 @@ class OpenCVFrameSource:
         capture = cv2.VideoCapture(self._source)
         if not capture.isOpened():
             capture.release()
-            raise RuntimeError(
-                f"Não foi possível abrir a fonte de vídeo: {self._source}"
-            )
+            raise RuntimeError("Não foi possível abrir a fonte de vídeo.")
         self._capture = capture
 
     def read(self) -> tuple[bool, object]:
@@ -43,7 +42,7 @@ class WebcamFrameSource(OpenCVFrameSource):
     """Capture frames from a local camera index."""
 
     def __init__(self, camera_index: int) -> None:
-        super().__init__(camera_index)
+        super().__init__(camera_index, is_live=True)
 
 
 class VideoFileFrameSource(OpenCVFrameSource):
@@ -57,7 +56,7 @@ class RTSPFrameSource(OpenCVFrameSource):
     """Capture frames from an RTSP URL."""
 
     def __init__(self, rtsp_url: str) -> None:
-        super().__init__(rtsp_url)
+        super().__init__(rtsp_url, is_live=True)
 
 
 def create_frame_source(source: str) -> FrameSource:

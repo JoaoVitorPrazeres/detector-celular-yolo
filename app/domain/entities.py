@@ -23,6 +23,7 @@ class StoredImage:
     captured_at: datetime
     size_bytes: int
     relative_path: str
+    camera_id: str | None = None
 
 
 @dataclass(frozen=True)

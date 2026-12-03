@@ -1,8 +1,6 @@
 from pathlib import Path
 from typing import Any
 
-from ultralytics import YOLO
-
 from app.domain.entities import Detection
 
 _PHONE_CLASS_NAMES = {"cell phone", "cellphone", "mobile phone"}
@@ -17,7 +15,11 @@ class YoloDetector:
         confidence: float,
         model: Any | None = None,
     ) -> None:
-        self._model = model if model is not None else YOLO(str(model_path))
+        if model is None:
+            from ultralytics import YOLO
+
+            model = YOLO(str(model_path))
+        self._model = model
         self._confidence = confidence
         self._phone_class_ids = self._find_phone_class_ids(self._model.names)
 

@@ -125,3 +125,32 @@ def test_lists_existing_flat_images_and_new_date_folders(tmp_path: Path) -> None
     }
     assert repository.read("legacy.jpg") == b"legacy"
     assert repository.read(saved.relative_path) == b"new"
+
+
+def test_lists_images_filtered_by_camera_without_hiding_legacy_images(
+    tmp_path: Path,
+) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+    captured_at = datetime(2026, 12, 2, tzinfo=UTC)
+    for camera_id in ("front", "side"):
+        repository.save(
+            f"celular_detectado_{camera_id}_capture.jpg",
+            camera_id.encode(),
+            captured_at,
+        )
+    repository.save("legacy.jpg", b"legacy", captured_at)
+
+    all_images = repository.list_images(0, 10)
+    filtered = repository.list_images(0, 10, camera_id="front")
+
+    assert {image.camera_id for image in all_images} == {None, "front", "side"}
+    assert [image.name for image in filtered] == [
+        "celular_detectado_front_capture.jpg"
+    ]
+
+
+def test_camera_filter_rejects_invalid_id(tmp_path: Path) -> None:
+    repository = FileSystemImageRepository(tmp_path)
+
+    with pytest.raises(ValueError, match="ID de câmera"):
+        repository.list_images(0, 10, camera_id="../outside")

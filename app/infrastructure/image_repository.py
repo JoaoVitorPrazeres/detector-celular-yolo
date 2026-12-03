@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
@@ -9,6 +10,9 @@ class FileSystemImageRepository:
     """Store detection images in a local directory."""
 
     _ALLOWED_SUFFIXES: ClassVar[frozenset[str]] = frozenset({".jpg", ".jpeg", ".png"})
+    _CAMERA_CAPTURE: ClassVar[re.Pattern[str]] = re.compile(
+        r"^celular_detectado_([A-Za-z0-9_-]+)_"
+    )
 
     def __init__(self, directory: Path) -> None:
         self._directory = directory.expanduser().resolve()
@@ -30,6 +34,7 @@ class FileSystemImageRepository:
         limit: int,
         start: datetime | None = None,
         end: datetime | None = None,
+        camera_id: str | None = None,
     ) -> list[StoredImage]:
         if offset < 0:
             raise ValueError("offset deve ser maior ou igual a zero.")
@@ -41,6 +46,8 @@ class FileSystemImageRepository:
             raise ValueError("A data final precisa incluir o fuso horário.")
         if start is not None and end is not None and start >= end:
             raise ValueError("A data inicial deve ser anterior à data final.")
+        if camera_id is not None and re.fullmatch(r"[A-Za-z0-9_-]+", camera_id) is None:
+            raise ValueError("ID de câmera inválido.")
 
         images = [
             self._metadata(path)
@@ -52,6 +59,8 @@ class FileSystemImageRepository:
             images = [image for image in images if image.captured_at >= start]
         if end is not None:
             images = [image for image in images if image.captured_at < end]
+        if camera_id is not None:
+            images = [image for image in images if image.camera_id == camera_id]
         return images[offset : offset + limit]
 
     def read(self, relative_path: str) -> bytes | None:
@@ -111,4 +120,9 @@ class FileSystemImageRepository:
             captured_at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
             size_bytes=stat.st_size,
             relative_path=path.relative_to(self._directory).as_posix(),
+            camera_id=self._camera_id(path.name),
         )
+
+    def _camera_id(self, name: str) -> str | None:
+        match = self._CAMERA_CAPTURE.match(name)
+        return match.group(1) if match else None

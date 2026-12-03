@@ -16,6 +16,7 @@ from app.services.frame_publisher import FramePublisher
 class FakeFrameSource:
     def __init__(self, fail_on_open: bool = False) -> None:
         self.fail_on_open = fail_on_open
+        self.is_live = False
         self.opened = False
         self.released = False
         self._counter = 0
@@ -74,6 +75,7 @@ class FakeImageRepository:
         limit: int,
         start: datetime | None = None,
         end: datetime | None = None,
+        camera_id: str | None = None,
     ) -> list[StoredImage]:
         return []
 
@@ -179,7 +181,7 @@ def test_service_saves_detection_images_with_cooldown() -> None:
 
     assert len(repository.saved) == 1
     name, image_data, captured_at = repository.saved[0]
-    assert name.startswith("celular_detectado_")
+    assert name.startswith("celular_detectado_camera-1_")
     assert name.endswith(".jpg")
     assert image_data == b"jpeg-data"
     assert captured_at.tzinfo == UTC
@@ -214,4 +216,44 @@ def test_service_records_detection_errors_and_releases_source() -> None:
 
     assert service.status().error == "inference failed"
     assert not service.status().running
+    assert source.released
+
+
+def test_live_source_detection_uses_latest_frame_without_queueing_old_frames() -> None:
+    class FastLiveSource(FakeFrameSource):
+        def __init__(self) -> None:
+            super().__init__()
+            self.is_live = True
+            self.frames_read = 0
+
+        def read(self) -> tuple[bool, object]:
+            if self.frames_read == 80:
+                return False, None
+            self.frames_read += 1
+            time.sleep(0.001)
+            return True, self.frames_read
+
+    class SlowDetector(FakeDetector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.frames: list[object] = []
+
+        def detect(self, frame: object) -> list[Detection]:
+            self.frames.append(frame)
+            time.sleep(0.005)
+            return []
+
+    source = FastLiveSource()
+    detector = SlowDetector()
+    service, _, _, annotator, _, _ = make_service(source=source, detector=detector)
+
+    service.start()
+    deadline = time.monotonic() + 2
+    while service.status().running and time.monotonic() < deadline:
+        time.sleep(0.002)
+
+    assert not service.status().running
+    assert source.frames_read == 80
+    assert detector.frames[-1] == 80
+    assert len(annotator.calls) < source.frames_read
     assert source.released

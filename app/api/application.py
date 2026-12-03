@@ -38,7 +38,10 @@ def create_app(
         finally:
             runtime = getattr(application.state, "runtime", None)
             if runtime is not None:
-                runtime.service.stop()
+                if runtime.camera_manager is not None:
+                    runtime.camera_manager.stop_all()
+                else:
+                    runtime.service.stop()
                 logger.info("API encerrada")
 
     application = FastAPI(

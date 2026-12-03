@@ -31,6 +31,7 @@ class DetectionService:
         frame_publisher: FramePublisher,
         logger: logging.Logger | None = None,
         encoder: Callable[[object, list[int]], tuple[bool, object]] | None = None,
+        camera_id: str = "camera-1",
     ) -> None:
         self._settings = settings
         self._frame_source = frame_source
@@ -40,15 +41,21 @@ class DetectionService:
         self._frame_publisher = frame_publisher
         self._logger = logger or logging.getLogger(__name__)
         self._encoder = encoder or cv2.imencode
+        self._camera_id = camera_id
 
         self._state_lock = threading.Lock()
+        self._frame_condition = threading.Condition()
         self._thread: threading.Thread | None = None
+        self._capture_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._startup_event = threading.Event()
         self._running = False
         self._fps = 0.0
         self._last_detection_at: datetime | None = None
         self._last_error: str | None = None
+        self._latest_frame: object | None = None
+        self._frame_version = 0
+        self._capture_finished = False
 
     def start(self) -> bool:
         """Start the worker once; return False if it was already running."""
@@ -60,9 +67,13 @@ class DetectionService:
             self._startup_event.clear()
             self._last_error = None
             self._running = False
+            with self._frame_condition:
+                self._latest_frame = None
+                self._frame_version = 0
+                self._capture_finished = False
             self._thread = threading.Thread(
                 target=self._run,
-                name="phone-detection",
+                name=f"phone-detection-{self._camera_id}",
                 daemon=True,
             )
             thread = self._thread
@@ -86,6 +97,8 @@ class DetectionService:
                 self._running = False
                 return False
             self._stop_event.set()
+            with self._frame_condition:
+                self._frame_condition.notify_all()
 
         if thread is not threading.current_thread():
             thread.join(timeout=10)
@@ -104,12 +117,8 @@ class DetectionService:
             )
 
     def _run(self) -> None:
-        frame_count = 0
-        last_fps_update = time.monotonic()
-        last_saved_at = float("-inf")
-        latest_detections: Sequence[Detection] = ()
         startup_signaled = False
-
+        error_message: str | None = None
         try:
             self._frame_source.open()
             with self._state_lock:
@@ -117,68 +126,188 @@ class DetectionService:
             self._startup_event.set()
             startup_signaled = True
 
+            if getattr(self._frame_source, "is_live", False):
+                self._run_live_source()
+            else:
+                self._run_file_source()
+        except Exception as error:
+            error_message = str(error)
+            self._logger.exception(
+                "A thread de detecção falhou",
+                extra={"camera_id": self._camera_id},
+            )
+            if not startup_signaled:
+                self._startup_event.set()
+        finally:
+            with self._frame_condition:
+                self._capture_finished = True
+                self._frame_condition.notify_all()
+            capture_thread = self._capture_thread
+            if capture_thread is not None and capture_thread is not threading.current_thread():
+                capture_thread.join(timeout=10)
+            self._frame_source.release()
+            with self._state_lock:
+                if error_message is not None:
+                    self._last_error = error_message
+                self._running = False
+            self._startup_event.set()
+
+    def _run_live_source(self) -> None:
+        self._capture_thread = threading.Thread(
+            target=self._capture_live_frames,
+            name=f"camera-capture-{self._camera_id}",
+            daemon=True,
+        )
+        self._capture_thread.start()
+
+        last_version = 0
+        latest_detections: Sequence[Detection] = ()
+        frame_count = 0
+        last_fps_update = time.monotonic()
+        last_saved_at = float("-inf")
+
+        while not self._stop_event.is_set():
+            with self._frame_condition:
+                self._frame_condition.wait_for(
+                    lambda: self._frame_version > last_version
+                    or self._capture_finished
+                    or self._stop_event.is_set(),
+                    timeout=0.5,
+                )
+                if self._stop_event.is_set():
+                    break
+                if self._frame_version <= last_version:
+                    if self._capture_finished:
+                        break
+                    continue
+                last_version = self._frame_version
+                frame = self._latest_frame
+
+            if frame is None:
+                continue
+            should_detect = (
+                last_version % self._settings.process_every_n_frames == 0
+            )
+            latest_detections, last_saved_at = self._process_frame(
+                frame,
+                latest_detections,
+                should_detect,
+                last_saved_at,
+            )
+            frame_count += 1
+            last_fps_update = self._update_fps(frame_count, last_fps_update)
+            if last_fps_update == 0:
+                frame_count = 0
+                last_fps_update = time.monotonic()
+
+    def _capture_live_frames(self) -> None:
+        try:
             while not self._stop_event.is_set():
                 success, frame = self._frame_source.read()
                 if not success:
                     break
-
-                frame_count += 1
-                should_process = (
-                    frame_count % self._settings.process_every_n_frames == 0
-                )
-                if should_process:
-                    latest_detections = self._detector.detect(frame)
-                    if latest_detections:
-                        with self._state_lock:
-                            self._last_detection_at = datetime.now(UTC)
-
-                annotated = self._annotator.annotate(frame, latest_detections)
-                ok, encoded = self._encoder(
-                    ".jpg",
-                    annotated,
-                    [cv2.IMWRITE_JPEG_QUALITY, self._settings.jpeg_quality],
-                )
-                if not ok:
-                    raise RuntimeError("Não foi possível codificar o frame JPEG.")
-
-                self._frame_publisher.publish(encoded.tobytes())
-                now = time.monotonic()
-                if (
-                    latest_detections
-                    and now - last_saved_at >= self._settings.capture_cooldown_seconds
-                ):
-                    captured_at = datetime.now(UTC)
-                    filename = (
-                        f"celular_detectado_{captured_at.strftime('%Y-%m-%d_%H-%M-%S_')}"
-                        f"{captured_at.microsecond:06d}.jpg"
-                    )
-                    saved_image = self._image_repository.save(
-                        filename, encoded.tobytes(), captured_at
-                    )
-                    last_saved_at = now
-                    self._logger.info(
-                        "Imagem de detecção salva",
-                        extra={"image_path": saved_image.relative_path},
-                    )
-
-                elapsed = now - last_fps_update
-                if elapsed >= 1.0:
-                    with self._state_lock:
-                        self._fps = frame_count / elapsed
-                    frame_count = 0
-                    last_fps_update = now
-
-                if not should_process:
-                    time.sleep(0.001)
+                with self._frame_condition:
+                    self._frame_version += 1
+                    self._latest_frame = frame
+                    self._frame_condition.notify()
         except Exception as error:
             with self._state_lock:
                 self._last_error = str(error)
-                self._running = False
-            self._logger.exception("A thread de detecção falhou")
-            if not startup_signaled:
-                self._startup_event.set()
+            self._logger.exception(
+                "A captura da câmera falhou",
+                extra={"camera_id": self._camera_id},
+            )
         finally:
-            self._frame_source.release()
+            with self._frame_condition:
+                self._capture_finished = True
+                self._frame_condition.notify_all()
+
+    def _run_file_source(self) -> None:
+        frame_count = 0
+        last_fps_update = time.monotonic()
+        last_saved_at = float("-inf")
+        latest_detections: Sequence[Detection] = ()
+
+        while not self._stop_event.is_set():
+            success, frame = self._frame_source.read()
+            if not success:
+                break
+
+            frame_count += 1
+            should_detect = (
+                frame_count % self._settings.process_every_n_frames == 0
+            )
+            latest_detections, last_saved_at = self._process_frame(
+                frame,
+                latest_detections,
+                should_detect,
+                last_saved_at,
+            )
+
+            now = time.monotonic()
+            elapsed = now - last_fps_update
+            if elapsed >= 1.0:
+                with self._state_lock:
+                    self._fps = frame_count / elapsed
+                frame_count = 0
+                last_fps_update = now
+            elif not should_detect:
+                time.sleep(0.001)
+
+    def _process_frame(
+        self,
+        frame: object,
+        latest_detections: Sequence[Detection],
+        should_detect: bool,
+        last_saved_at: float,
+    ) -> tuple[Sequence[Detection], float]:
+        if should_detect:
+            latest_detections = self._detector.detect(frame)
+            if latest_detections:
+                with self._state_lock:
+                    self._last_detection_at = datetime.now(UTC)
+
+        annotated = self._annotator.annotate(frame, latest_detections)
+        ok, encoded = self._encoder(
+            ".jpg",
+            annotated,
+            [cv2.IMWRITE_JPEG_QUALITY, self._settings.jpeg_quality],
+        )
+        if not ok:
+            raise RuntimeError("Não foi possível codificar o frame JPEG.")
+
+        image_data = encoded.tobytes()
+        self._frame_publisher.publish(image_data)
+        now = time.monotonic()
+        if (
+            should_detect
+            and latest_detections
+            and now - last_saved_at >= self._settings.capture_cooldown_seconds
+        ):
+            captured_at = datetime.now(UTC)
+            filename = (
+                f"celular_detectado_{self._camera_id}_"
+                f"{captured_at.strftime('%Y-%m-%d_%H-%M-%S_')}"
+                f"{captured_at.microsecond:06d}.jpg"
+            )
+            saved_image = self._image_repository.save(
+                filename, image_data, captured_at
+            )
+            self._logger.info(
+                "Imagem de detecção salva",
+                extra={
+                    "camera_id": self._camera_id,
+                    "image_path": saved_image.relative_path,
+                },
+            )
+            last_saved_at = now
+        return latest_detections, last_saved_at
+
+    def _update_fps(self, frame_count: int, last_fps_update: float) -> float:
+        now = time.monotonic()
+        elapsed = now - last_fps_update
+        if elapsed >= 1.0:
             with self._state_lock:
-                self._running = False
-            self._startup_event.set()
+                self._fps = frame_count / elapsed
+            return 0
+        return last_fps_update

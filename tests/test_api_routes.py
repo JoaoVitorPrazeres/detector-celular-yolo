@@ -143,7 +143,7 @@ def test_application_requires_auth_configuration(tmp_path: Path) -> None:
         FramePublisher(),
     )
     app = create_app(
-        Settings(),
+        Settings(_env_file=None),
         runtime_factory=lambda settings, logger: runtime,
     )
 
