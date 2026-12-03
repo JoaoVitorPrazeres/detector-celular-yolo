@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from app.api.dependencies import AuthenticatedUser, RuntimeDependency
 from app.api.runtime import ApiRuntime
 from app.api.schemas import (
+    AddCameraRequest,
     CameraStatusResponse,
     DetectionActionResponse,
     DetectionStatusResponse,
@@ -20,7 +21,7 @@ from app.api.schemas import (
 from app.core.config import CameraConfig
 from app.core.logging import redact_sensitive_urls
 from app.domain.entities import DetectionStatus
-from app.services.camera_manager import ManagedCamera
+from app.services.camera_manager import DuplicateCameraError, ManagedCamera
 from app.services.frame_publisher import FramePublisher
 
 router = APIRouter()
@@ -116,6 +117,36 @@ def list_cameras(
         _status_response(camera)
         for camera in _configured_cameras(runtime, request)
     ]
+
+
+@router.post(
+    "/api/cameras",
+    response_model=CameraStatusResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        401: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def add_camera(
+    camera_request: AddCameraRequest,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+) -> CameraStatusResponse:
+    try:
+        camera = runtime.add_camera(camera_request.to_camera_config())
+    except DuplicateCameraError as error:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(error),
+        ) from error
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(error),
+        ) from error
+    return _status_response(camera)
 
 
 @router.post(

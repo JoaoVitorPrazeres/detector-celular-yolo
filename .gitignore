@@ -2,6 +2,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+.camera-config.json
+..camera-config.json.*.tmp
 *.pyc
 venv/
 .venv/

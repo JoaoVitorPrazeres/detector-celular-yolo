@@ -11,6 +11,7 @@ from app.api.application import create_app
 from app.api.runtime import ApiRuntime
 from app.core.config import CameraConfig, Settings
 from app.domain.entities import DetectionStatus
+from app.infrastructure.camera_config_repository import CameraConfigRepository
 from app.domain.interfaces import ImageRepository
 from app.infrastructure.image_repository import FileSystemImageRepository
 from app.services.camera_manager import CameraManager, ManagedCamera
@@ -113,6 +114,49 @@ def multi_camera_client(
         yield client, services
 
 
+@pytest.fixture
+def camera_admin_client(
+    tmp_path: Path,
+) -> Iterator[tuple[TestClient, ApiRuntime, CameraConfigRepository]]:
+    config = CameraConfig(id="configured", name="Configured", source="0")
+    service = FakeDetectionService()
+    publisher = FramePublisher()
+    managed_camera = ManagedCamera(
+        config,
+        cast(DetectionService, service),
+        publisher,
+    )
+    manager = CameraManager([managed_camera])
+    camera_repository = CameraConfigRepository(tmp_path / "cameras.json")
+
+    def create_camera(camera_config: CameraConfig) -> ManagedCamera:
+        return ManagedCamera(
+            camera_config,
+            cast(DetectionService, FakeDetectionService()),
+            FramePublisher(),
+        )
+
+    runtime = ApiRuntime(
+        cast(DetectionService, service),
+        cast(ImageRepository, FileSystemImageRepository(tmp_path / "images")),
+        publisher,
+        manager,
+        create_camera,
+        camera_repository,
+    )
+    app = create_app(
+        Settings(
+            auth_username="operator",
+            auth_password="correct horse",
+            camera_config_path=tmp_path / "cameras.json",
+        ),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+    with TestClient(app) as client:
+        client.auth = ("operator", "correct horse")
+        yield client, runtime, camera_repository
+
+
 def test_routes_require_basic_auth(tmp_path: Path) -> None:
     runtime = ApiRuntime(
         cast(DetectionService, FakeDetectionService()),
@@ -150,6 +194,9 @@ def test_dashboard_and_static_assets_are_served_with_authentication(
     assert script.status_code == 200
     assert "/api/cameras" in script.text
     assert "refreshGallery" in script.text
+    assert 'id="camera-form"' in dashboard.text
+    assert 'id="camera-source-type"' in dashboard.text
+    assert "/api/cameras" in script.text
     assert unknown_asset.status_code == 404
 
 
@@ -324,6 +371,138 @@ def test_camera_routes_require_basic_auth(
         401,
         401,
     ]
+
+
+def test_add_camera_registers_and_persists_usb_camera(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "usb-front",
+            "name": "USB frontal",
+            "source_type": "usb",
+            "usb_index": 2,
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {
+        "id": "usb-front",
+        "name": "USB frontal",
+        "running": False,
+        "fps": 12.5,
+        "last_detection_at": "2026-01-02T00:00:00Z",
+        "error": None,
+    }
+    assert runtime.camera_manager.get_camera("usb-front").config.source == "2"
+    assert camera_repository.load() == (
+        CameraConfig(id="usb-front", name="USB frontal", source="2"),
+    )
+    started = client.post("/api/cameras/usb-front/start")
+
+    assert started.status_code == 200
+    assert started.json() == {"running": True, "changed": True}
+
+
+def test_add_camera_persists_rtsp_source_without_exposing_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, runtime, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "network",
+            "name": "Network camera",
+            "source_type": "rtsp",
+            "rtsp_url": "rtsp://operator:very-secret@camera.local:554/live",
+        },
+    )
+
+    assert response.status_code == 201
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert runtime.camera_manager.get_camera("network").config.source == (
+        "rtsp://operator:very-secret@camera.local:554/live"
+    )
+    assert camera_repository.load()[0].source.startswith("rtsp://operator:")
+    listed = client.get("/api/cameras")
+
+    assert listed.status_code == 200
+    assert "operator" not in listed.text
+    assert "very-secret" not in listed.text
+
+
+def test_add_camera_rejects_duplicate_ids(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, camera_repository = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "configured",
+            "name": "Duplicate",
+            "source_type": "usb",
+            "usb_index": 0,
+        },
+    )
+
+    assert response.status_code == 409
+    assert camera_repository.load() == ()
+
+
+def test_add_camera_validation_does_not_echo_rtsp_credentials(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, _ = camera_admin_client
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "bad/id",
+            "name": "Invalid source",
+            "source_type": "rtsp",
+            "rtsp_url": "http://operator:very-secret@camera.local/live",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "operator" not in response.text
+    assert "very-secret" not in response.text
+    assert "input" not in response.text
+
+
+def test_add_camera_requires_authentication(
+    camera_admin_client: tuple[
+        TestClient, ApiRuntime, CameraConfigRepository
+    ],
+) -> None:
+    client, _, _ = camera_admin_client
+    client.auth = None
+
+    response = client.post(
+        "/api/cameras",
+        json={
+            "id": "usb-front",
+            "name": "USB frontal",
+            "source_type": "usb",
+            "usb_index": 0,
+        },
+    )
+
+    assert response.status_code == 401
 
 
 def test_start_and_stop_endpoints_are_idempotent(

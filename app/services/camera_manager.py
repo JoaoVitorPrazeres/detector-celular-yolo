@@ -1,4 +1,5 @@
 import logging
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -16,6 +17,10 @@ class ManagedCamera:
     frame_publisher: FramePublisher
 
 
+class DuplicateCameraError(ValueError):
+    """Raised when a camera id is already registered."""
+
+
 class CameraManager:
     """Own and coordinate the independently running camera services."""
 
@@ -26,24 +31,48 @@ class CameraManager:
     ) -> None:
         self._logger = logger or logging.getLogger(__name__)
         self._cameras: dict[str, ManagedCamera] = {}
+        self._lock = threading.RLock()
         for camera in cameras:
             camera_id = camera.config.id
             if camera_id in self._cameras:
-                raise ValueError("Os ids das câmeras precisam ser únicos.")
+                raise DuplicateCameraError(
+                    "Os ids das câmeras precisam ser únicos."
+                )
             self._cameras[camera_id] = camera
 
     def list_cameras(self) -> tuple[ManagedCamera, ...]:
         """Return cameras in their configured order."""
-        return tuple(self._cameras.values())
+        with self._lock:
+            return tuple(self._cameras.values())
 
     def get_camera(self, camera_id: str) -> ManagedCamera | None:
         """Return a managed camera by id, if it exists."""
-        return self._cameras.get(camera_id)
+        with self._lock:
+            return self._cameras.get(camera_id)
+
+    def add_camera(self, camera: ManagedCamera) -> None:
+        """Register a camera without starting its detection service."""
+        with self._lock:
+            if camera.config.id in self._cameras:
+                raise DuplicateCameraError(
+                    "Uma câmera com esse id já está cadastrada."
+                )
+            self._cameras[camera.config.id] = camera
+
+    def remove_camera(self, camera_id: str) -> ManagedCamera | None:
+        """Remove a camera that has not been started."""
+        with self._lock:
+            camera = self._cameras.get(camera_id)
+            if camera is None:
+                return None
+            if camera.service.status().running:
+                raise RuntimeError("Não é possível remover uma câmera ativa.")
+            return self._cameras.pop(camera_id)
 
     def stop_all(self) -> None:
         """Stop every service, reporting failures after attempting all stops."""
         errors: list[Exception] = []
-        for camera in self._cameras.values():
+        for camera in self.list_cameras():
             try:
                 camera.service.stop()
             except Exception as error:

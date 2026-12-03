@@ -8,6 +8,17 @@ const elements = {
   statusLabel: document.querySelector("#status-label"),
   cameraMessage: document.querySelector("#camera-message"),
   cameraGrid: document.querySelector("#camera-grid"),
+  addCameraOpen: document.querySelector("#add-camera-open"),
+  cameraForm: document.querySelector("#camera-form"),
+  cameraFormCancel: document.querySelector("#add-camera-cancel"),
+  cameraFormSubmit: document.querySelector("#camera-form-submit"),
+  cameraName: document.querySelector("#camera-name"),
+  cameraId: document.querySelector("#camera-id"),
+  cameraSourceType: document.querySelector("#camera-source-type"),
+  cameraUsbFields: document.querySelector("#camera-usb-fields"),
+  cameraUsbIndex: document.querySelector("#camera-usb-index"),
+  cameraRtspFields: document.querySelector("#camera-rtsp-fields"),
+  cameraRtspUrl: document.querySelector("#camera-rtsp-url"),
   refresh: document.querySelector("#refresh-button"),
   grid: document.querySelector("#gallery-grid"),
   message: document.querySelector("#gallery-message"),
@@ -61,7 +72,11 @@ async function request(path, options = {}) {
     let detail = `A solicitação falhou (${response.status}).`;
     try {
       const body = await response.json();
-      if (body.detail) detail = body.detail;
+      if (typeof body.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body.detail)) {
+        detail = body.detail.map((item) => item.msg).filter(Boolean).join(" ");
+      }
     } catch {
       // Keep the HTTP status message when the response is not JSON.
     }
@@ -335,6 +350,60 @@ async function controlCamera(cameraId, action) {
   }
 }
 
+function updateCameraSourceFields() {
+  const isUsb = elements.cameraSourceType.value === "usb";
+  elements.cameraUsbFields.hidden = !isUsb;
+  elements.cameraRtspFields.hidden = isUsb;
+  elements.cameraUsbIndex.required = isUsb;
+  elements.cameraRtspUrl.required = !isUsb;
+}
+
+function openCameraForm() {
+  elements.cameraForm.hidden = false;
+  elements.cameraName.focus();
+}
+
+function closeCameraForm() {
+  elements.cameraForm.reset();
+  elements.cameraForm.hidden = true;
+  updateCameraSourceFields();
+}
+
+async function addCamera(event) {
+  event.preventDefault();
+  if (!elements.cameraForm.reportValidity()) return;
+
+  const sourceType = elements.cameraSourceType.value;
+  const payload = {
+    id: elements.cameraId.value.trim(),
+    name: elements.cameraName.value.trim(),
+    source_type: sourceType,
+  };
+  if (sourceType === "usb") {
+    payload.usb_index = Number(elements.cameraUsbIndex.value);
+  } else {
+    payload.rtsp_url = elements.cameraRtspUrl.value.trim();
+  }
+
+  elements.cameraFormSubmit.disabled = true;
+  elements.cameraFormSubmit.setAttribute("aria-busy", "true");
+  try {
+    await request("/api/cameras", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    closeCameraForm();
+    showNotice("Câmera cadastrada. Inicie-a pelo cartão para começar.");
+    await refreshCameras();
+  } catch (error) {
+    showNotice(`Não foi possível cadastrar a câmera: ${error.message}`, true);
+  } finally {
+    elements.cameraFormSubmit.disabled = false;
+    elements.cameraFormSubmit.removeAttribute("aria-busy");
+  }
+}
+
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) {
@@ -457,6 +526,10 @@ async function refreshGallery({ resetOffset = false } = {}) {
 }
 
 elements.refresh.addEventListener("click", () => refreshGallery({ resetOffset: true }));
+elements.addCameraOpen.addEventListener("click", openCameraForm);
+elements.cameraFormCancel.addEventListener("click", closeCameraForm);
+elements.cameraSourceType.addEventListener("change", updateCameraSourceFields);
+elements.cameraForm.addEventListener("submit", addCamera);
 elements.filterCamera.addEventListener("change", () =>
   refreshGallery({ resetOffset: true }),
 );
@@ -482,6 +555,7 @@ elements.next.addEventListener("click", () => {
 });
 
 updateClock();
+updateCameraSourceFields();
 window.setInterval(updateClock, 1000);
 void refreshCameras();
 void refreshGallery();

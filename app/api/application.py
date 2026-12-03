@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.routes import router
@@ -53,6 +54,21 @@ def create_app(
     )
     application.state.settings = app_settings
     application.include_router(router)
+
+    @application.exception_handler(RequestValidationError)
+    async def handle_request_validation_error(
+        _request: Request,
+        error: RequestValidationError,
+    ) -> JSONResponse:
+        details = [
+            {
+                "loc": list(item["loc"]),
+                "msg": item["msg"],
+                "type": item["type"],
+            }
+            for item in error.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": details})
 
     @application.exception_handler(Exception)
     async def handle_unexpected_error(

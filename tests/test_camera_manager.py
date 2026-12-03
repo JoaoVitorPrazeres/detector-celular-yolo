@@ -12,7 +12,12 @@ from app.api.runtime import build_runtime
 from app.core.config import CameraConfig, Settings
 from app.domain.entities import Detection, StoredImage
 from app.domain.interfaces import FrameSource, ImageRepository
-from app.services.camera_manager import CameraManager, ManagedCamera
+from app.infrastructure.camera_config_repository import CameraConfigRepository
+from app.services.camera_manager import (
+    CameraManager,
+    DuplicateCameraError,
+    ManagedCamera,
+)
 from app.services.detection_service import DetectionService
 from app.services.frame_publisher import FramePublisher
 
@@ -134,6 +139,24 @@ def test_camera_config_accepts_numeric_webcam_indices() -> None:
     assert camera.source == "0"
 
 
+def test_camera_manager_adds_and_removes_stopped_camera() -> None:
+    first, _, _ = _make_camera("front")
+    second, source, _ = _make_camera("side")
+    manager = CameraManager([first])
+
+    manager.add_camera(second)
+
+    assert [camera.config.id for camera in manager.list_cameras()] == [
+        "front",
+        "side",
+    ]
+    with pytest.raises(DuplicateCameraError):
+        manager.add_camera(second)
+    assert manager.remove_camera("side") is second
+    assert source.released is False
+    assert manager.get_camera("side") is None
+
+
 def test_two_camera_services_run_simultaneously() -> None:
     first, first_source, first_detector = _make_camera("front")
     second, second_source, second_detector = _make_camera("side")
@@ -195,6 +218,7 @@ def test_runtime_creates_a_distinct_detector_and_publisher_per_camera(
             CameraConfig(id="side", name="Side", source="1"),
         ],
         image_directory=tmp_path,
+        camera_config_path=tmp_path / "cameras.json",
     )
 
     runtime = build_runtime(settings)
@@ -206,3 +230,19 @@ def test_runtime_creates_a_distinct_detector_and_publisher_per_camera(
     assert cameras[0].frame_publisher is not cameras[1].frame_publisher
     assert cameras[0].config.id == "front"
     assert cameras[1].config.id == "side"
+
+    added = runtime.add_camera(
+        CameraConfig(id="back", name="Back", source="2")
+    )
+
+    assert added.config.id == "back"
+    assert len(runtime.camera_manager.list_cameras()) == 3
+    assert CameraConfigRepository(settings.camera_config_path).load() == (
+        CameraConfig(id="back", name="Back", source="2"),
+    )
+    reloaded_runtime = build_runtime(settings)
+
+    assert [
+        camera.config.id
+        for camera in reloaded_runtime.camera_manager.list_cameras()
+    ] == ["front", "side", "back"]
