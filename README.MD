@@ -14,6 +14,7 @@ um painel web para acompanhar várias câmeras ao vivo e consultar as capturas.
 - Galeria paginada de imagens salvas localmente.
 - Filtro automático da galeria por período de datas.
 - Acesso à interface e à API protegido por autenticação HTTP Basic.
+- Criação de usuário e senha no primeiro acesso, quando não definidos no `.env`.
 - Fonte de vídeo configurável: webcam, arquivo de vídeo ou câmera RTSP/HTTP/HTTPS.
 
 ## Estrutura do projeto
@@ -81,15 +82,16 @@ cp .env.example .env
 
 Edite o `.env` criado e altere os valores correspondentes abaixo, mantendo as
 demais configurações do exemplo. Para uma instalação local, use um diretório de
-capturas dentro do projeto e defina suas próprias credenciais:
+capturas dentro do projeto. Você pode definir as credenciais no `.env` ou
+deixá-las vazias e criá-las ao abrir a aplicação pela primeira vez:
 
 ```dotenv
 CAMERAS=
 CAMERA_SOURCE=0
 MODEL_PATH=models/yolo11n.pt
 IMAGE_DIRECTORY=./capturas
-AUTH_USERNAME=operador
-AUTH_PASSWORD=troque-por-uma-senha-forte
+AUTH_USERNAME=
+AUTH_PASSWORD=
 ```
 
 `CAMERA_SOURCE=0` seleciona a primeira webcam no modo de compatibilidade de uma
@@ -118,9 +120,12 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Abra <http://127.0.0.1:8000> no navegador e autentique-se com as credenciais
-configuradas no `.env`. A detecção começa somente quando você clicar em
-**Iniciar** no cartão da câmera desejada. Cada câmera pode ser iniciada e parada
-independentemente.
+configuradas no `.env`. Se `AUTH_USERNAME` e `AUTH_PASSWORD` estiverem vazios,
+a primeira visita mostrará um formulário para criar o usuário e a senha (mínimo
+de 12 caracteres). As credenciais criadas ficam em `.auth-config.json`, com a
+senha armazenada como hash; esse arquivo não deve ser compartilhado. A detecção
+começa somente quando você clicar em **Iniciar** no cartão da câmera desejada.
+Cada câmera pode ser iniciada e parada independentemente.
 
 Para evitar o limite de conexões simultâneas dos navegadores para streams
 MJPEG, a interface mantém aberto apenas o vídeo da câmera selecionada. Os
@@ -141,6 +146,7 @@ Variáveis definidas no ambiente têm precedência.
 |---|---|---|
 | `CAMERAS` | vazio | Lista JSON de câmeras; quando definida, substitui `CAMERA_SOURCE` |
 | `CAMERA_CONFIG_PATH` | `.camera-config.json` | Arquivo local para câmeras cadastradas pela interface |
+| `AUTH_CONFIG_PATH` | `.auth-config.json` | Arquivo local protegido para a conta criada no primeiro acesso |
 | `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou stream RTSP/HTTP/HTTPS) |
 | `MODEL_PATH` | `models/yolo11n.pt` | Caminho dos pesos YOLO |
 | `IMAGE_DIRECTORY` | `/srv/compartilhada` | Diretório local onde as capturas são salvas |
@@ -148,8 +154,8 @@ Variáveis definidas no ambiente têm precedência.
 | `PROCESS_EVERY_N_FRAMES` | `4` | Executa inferência a cada N quadros consumidos |
 | `JPEG_QUALITY` | `80` | Qualidade JPEG da transmissão e das capturas |
 | `CAPTURE_COOLDOWN_SECONDS` | `1` | Intervalo mínimo entre capturas |
-| `AUTH_USERNAME` | obrigatório | Usuário da interface e da API |
-| `AUTH_PASSWORD` | obrigatório | Senha da interface e da API |
+| `AUTH_USERNAME` | vazio | Usuário HTTP Basic opcional; se omitido junto com a senha, use o cadastro inicial |
+| `AUTH_PASSWORD` | vazio | Senha HTTP Basic opcional; configure junto com `AUTH_USERNAME` |
 | `LOG_LEVEL` | `INFO` | Nível de logging |
 
 Para usar uma câmera RTSP, defina a fonte como `rtsp://camera.local:554/live`.

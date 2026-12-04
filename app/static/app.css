@@ -1412,3 +1412,58 @@ h1 {
     transition-duration: 0.01ms !important;
   }
 }
+
+.setup-shell {
+  display: grid;
+  width: min(100% - 2rem, 34rem);
+  min-height: calc(100dvh - 4.5rem);
+  align-content: center;
+  margin-inline: auto;
+  padding-block: 2rem;
+}
+
+.setup-card {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.25rem, 5vw, 2rem);
+}
+
+.setup-card h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 7vw, 2.2rem);
+  line-height: 1.15;
+}
+
+.setup-description {
+  margin: 0;
+  color: var(--muted);
+}
+
+.setup-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.setup-form input {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: #edf2ee;
+  font: inherit;
+}
+
+.setup-form input:focus-visible {
+  outline: 0.18rem solid var(--green);
+  outline-offset: 0.1rem;
+}
+
+.setup-form .button {
+  min-height: 2.75rem;
+}
+
+.setup-error {
+  margin: 0;
+  color: var(--danger);
+}

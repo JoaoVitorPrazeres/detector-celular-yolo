@@ -232,22 +232,116 @@ def test_routes_reject_invalid_basic_auth(
     assert response.status_code == 401
 
 
-def test_application_requires_auth_configuration(tmp_path: Path) -> None:
+def test_application_allows_first_run_account_setup(tmp_path: Path) -> None:
     runtime = ApiRuntime(
         cast(DetectionService, FakeDetectionService()),
         FileSystemImageRepository(tmp_path),
         FramePublisher(),
     )
     app = create_app(
-        Settings(_env_file=None),
+        Settings(
+            _env_file=None,
+            auth_config_path=tmp_path / "auth.json",
+        ),
         runtime_factory=lambda settings, logger: runtime,
     )
 
-    with (
-        pytest.raises(RuntimeError, match="AUTH_USERNAME e AUTH_PASSWORD"),
-        TestClient(app),
-    ):
-        pass
+    with TestClient(app) as client:
+        setup_page = client.get("/")
+        setup_script = client.get("/static/setup.js")
+        setup_status = client.get("/api/auth/setup-status")
+        protected_status = client.get("/api/status")
+
+    assert setup_page.status_code == 200
+    assert setup_page.headers["cache-control"] == "no-store"
+    assert 'id="setup-form"' in setup_page.text
+    assert setup_script.status_code == 200
+    assert "/api/auth/setup" in setup_script.text
+    assert setup_status.json() == {"setup_required": True}
+    assert protected_status.status_code == 401
+    assert protected_status.headers["www-authenticate"] == "Basic"
+
+
+def test_first_run_setup_persists_hashed_credentials_and_is_one_time(
+    tmp_path: Path,
+) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path / "images"),
+        FramePublisher(),
+    )
+    auth_path = tmp_path / "auth.json"
+    app = create_app(
+        Settings(
+            _env_file=None,
+            auth_config_path=auth_path,
+            image_directory=tmp_path / "images",
+        ),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/auth/setup",
+            json={
+                "username": "  operator  ",
+                "password": "a-strong-password",
+            },
+        )
+        replay = client.post(
+            "/api/auth/setup",
+            json={"username": "another", "password": "another-strong-password"},
+        )
+        unauthenticated = client.get("/")
+        authenticated = client.get(
+            "/api/status",
+            auth=("operator", "a-strong-password"),
+        )
+
+    stored = auth_path.read_text(encoding="utf-8")
+    assert created.status_code == 201
+    assert replay.status_code == 409
+    assert unauthenticated.status_code == 401
+    assert authenticated.status_code == 200
+    assert "a-strong-password" not in stored
+    assert '"username": "operator"' in stored
+    assert auth_path.stat().st_mode & 0o777 == 0o600
+
+    restarted_app = create_app(
+        Settings(
+            _env_file=None,
+            auth_config_path=auth_path,
+            image_directory=tmp_path / "images",
+        ),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+    with TestClient(restarted_app) as restarted_client:
+        after_restart = restarted_client.get(
+            "/api/status",
+            auth=("operator", "a-strong-password"),
+        )
+
+    assert after_restart.status_code == 200
+
+
+def test_first_run_setup_rejects_weak_password(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path),
+        FramePublisher(),
+    )
+    app = create_app(
+        Settings(_env_file=None, auth_config_path=tmp_path / "auth.json"),
+        runtime_factory=lambda settings, logger: runtime,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/auth/setup",
+            json={"username": "operator", "password": "too-short"},
+        )
+
+    assert response.status_code == 422
 
 
 def test_generated_docs_are_disabled(tmp_path: Path) -> None:

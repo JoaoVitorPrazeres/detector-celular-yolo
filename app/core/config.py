@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     camera_source: str = "0"
     cameras: list[CameraConfig] | None = None
     camera_config_path: Path = Path(".camera-config.json")
+    auth_config_path: Path = Path(".auth-config.json")
     model_path: Path = Path("models/yolo11n.pt")
     image_directory: Path = Path("/srv/compartilhada")
     confidence: float = Field(default=0.25, ge=0.0, le=1.0)
