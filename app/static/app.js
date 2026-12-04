@@ -3,6 +3,7 @@ const PAGE_QUERY_SIZE = PAGE_SIZE + 1;
 
 const elements = {
   clock: document.querySelector("#clock"),
+  themeToggle: document.querySelector("#theme-toggle"),
   connection: document.querySelector("#connection-label"),
   statusDot: document.querySelector("#status-dot"),
   statusLabel: document.querySelector("#status-label"),
@@ -35,6 +36,25 @@ const elements = {
   notice: document.querySelector("#notice"),
 };
 
+function setTheme(theme, persist = false) {
+  document.documentElement.dataset.theme = theme;
+  const isDark = theme === "dark";
+  elements.themeToggle.setAttribute("aria-pressed", String(isDark));
+  elements.themeToggle.setAttribute(
+    "aria-label",
+    isDark ? "Ativar tema claro" : "Ativar tema escuro",
+  );
+  document.querySelector('meta[name="theme-color"]').content =
+    isDark ? "#0E0E1B" : "#F8F9FC";
+  if (persist) {
+    try {
+      window.localStorage.setItem("sentinela-theme", theme);
+    } catch {
+      showNotice("Não foi possível salvar a preferência de tema neste navegador.", true);
+    }
+  }
+}
+
 let cameras = [];
 let cameraCards = new Map();
 let selectedCameraId = null;
@@ -42,6 +62,7 @@ let editingCameraId = null;
 let currentOffset = 0;
 let totalImages = 0;
 let notificationTimer;
+let themeManuallySelected = false;
 
 function updateClock() {
   elements.clock.textContent = new Intl.DateTimeFormat("pt-BR", {
@@ -50,6 +71,13 @@ function updateClock() {
     second: "2-digit",
   }).format(new Date());
 }
+
+elements.themeToggle.addEventListener("click", () => {
+  const nextTheme =
+    document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  themeManuallySelected = true;
+  setTheme(nextTheme, true);
+});
 
 function showNotice(message, isError = false) {
   window.clearTimeout(notificationTimer);
@@ -60,6 +88,21 @@ function showNotice(message, isError = false) {
     elements.notice.classList.remove("is-visible");
   }, 4200);
 }
+
+setTheme(document.documentElement.dataset.theme);
+
+const systemThemePreference = window.matchMedia("(prefers-color-scheme: dark)");
+systemThemePreference.addEventListener("change", (event) => {
+  let savedTheme = null;
+  try {
+    savedTheme = window.localStorage.getItem("sentinela-theme");
+  } catch {
+    savedTheme = null;
+  }
+  if (!themeManuallySelected && savedTheme !== "light" && savedTheme !== "dark") {
+    setTheme(event.matches ? "dark" : "light");
+  }
+});
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
