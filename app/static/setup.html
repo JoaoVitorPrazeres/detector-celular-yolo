@@ -1,11 +1,29 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#101513">
+    <meta name="theme-color" content="#F8F9FC">
     <meta name="description" content="Crie as credenciais de acesso ao painel Sentinela.">
     <title>Configuração inicial — Sentinela</title>
+    <script>
+      (() => {
+        let savedTheme = null;
+        try {
+          savedTheme = localStorage.getItem("sentinela-theme");
+        } catch {
+          // Theme preference remains available for this page view.
+        }
+        const theme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === "dark" ? "#0E0E1B" : "#F8F9FC";
+      })();
+    </script>
     <link rel="stylesheet" href="/static/app.css">
     <script src="/static/setup.js" defer></script>
   </head>

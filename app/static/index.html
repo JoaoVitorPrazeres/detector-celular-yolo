@@ -1,14 +1,32 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="light">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#101513">
+    <meta name="theme-color" content="#F8F9FC">
     <meta
       name="description"
       content="Acompanhe a detecção de celulares e as imagens capturadas."
     >
     <title>Sentinela — Detector de celulares</title>
+    <script>
+      (() => {
+        let savedTheme = null;
+        try {
+          savedTheme = localStorage.getItem("sentinela-theme");
+        } catch {
+          // Theme preference remains available for this page view.
+        }
+        const theme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === "dark" ? "#0E0E1B" : "#F8F9FC";
+      })();
+    </script>
     <link rel="stylesheet" href="/static/app.css">
     <script src="/static/app.js" defer></script>
   </head>
@@ -19,7 +37,7 @@
       <a class="brand" href="/" aria-label="Sentinela, página inicial">
         <span class="brand-mark" aria-hidden="true">S</span>
         <span class="brand-copy">
-          <strong>sentinela</strong>
+          <strong translate="no">sentinela</strong>
           <span>VISÃO COMPUTACIONAL</span>
         </span>
       </a>
@@ -28,6 +46,22 @@
         <span id="connection-label">Conectando</span>
         <span class="topbar-divider" aria-hidden="true"></span>
         <time id="clock" aria-label="Horário local">--:--:--</time>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Ativar tema escuro"
+          aria-pressed="false"
+          title="Alternar tema"
+        >
+          <svg class="theme-icon theme-icon-light" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+          </svg>
+          <svg class="theme-icon theme-icon-dark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.5 8.5 0 1 0 20.2 15.5Z"></path>
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -49,11 +83,11 @@
         </div>
       </section>
 
-      <section aria-label="Monitoramento das câmeras">
+      <section aria-labelledby="camera-section-title">
         <div class="camera-section-heading">
           <div>
             <p class="eyebrow">FONTES DE VÍDEO <span> / </span> GERENCIAMENTO</p>
-            <h2>Câmeras cadastradas</h2>
+            <h2 id="camera-section-title">Câmeras cadastradas</h2>
           </div>
           <button id="add-camera-open" class="button button-start" type="button">
             Adicionar câmera
@@ -83,7 +117,11 @@
             </label>
             <label class="camera-form-field">
               <span>Tipo de conexão</span>
-              <select id="camera-source-type" name="source_type">
+              <select
+                id="camera-source-type"
+                name="source_type"
+                autocomplete="off"
+              >
                 <option value="keep" hidden>Manter conexão atual</option>
                 <option value="usb">USB conectada ao servidor</option>
                 <option value="rtsp">Câmera de rede (RTSP)</option>
@@ -101,6 +139,7 @@
                 step="1"
                 value="0"
                 inputmode="numeric"
+                autocomplete="off"
               >
               <small>Use 0 para a câmera padrão; o índice se refere ao servidor.</small>
             </label>
@@ -141,26 +180,31 @@
             <p class="eyebrow">ARQUIVO LOCAL <span> / </span> EVENTOS</p>
             <h2 id="gallery-title">Capturas recentes <span id="image-count" class="count-badge">0</span></h2>
           </div>
-          <button id="refresh-button" class="button button-refresh" type="button">
+          <button
+            id="refresh-button"
+            class="button button-refresh"
+            type="button"
+            aria-label="Atualizar galeria"
+          >
             <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.5 9.2A6.6 6.6 0 0 0 4.7 6.3L3 8M3 8V4.5M3 8h3.5M3.5 10.8a6.6 6.6 0 0 0 11.8 2.9l1.7-1.7m0 0v3.5m0-3.5h-3.5"></path></svg>
             Atualizar galeria
           </button>
         </div>
 
-        <div class="gallery-filters" aria-label="Filtrar capturas">
+        <div class="gallery-filters" role="group" aria-label="Filtrar capturas">
           <label class="date-filter">
             <span>Câmera</span>
-            <select id="filter-camera" aria-label="Filtrar por câmera">
+            <select id="filter-camera" name="camera_id" autocomplete="off" aria-label="Filtrar por câmera">
               <option value="">Todas as câmeras</option>
             </select>
           </label>
           <label class="date-filter">
             <span>De</span>
-            <input id="filter-start" type="date" aria-label="Data inicial">
+            <input id="filter-start" name="start" type="date" autocomplete="off" aria-label="Data inicial">
           </label>
           <label class="date-filter">
             <span>Até</span>
-            <input id="filter-end" type="date" aria-label="Data final">
+            <input id="filter-end" name="end" type="date" autocomplete="off" aria-label="Data final">
           </label>
           <button id="clear-filter" class="button button-page" type="button">
             Limpar filtros
