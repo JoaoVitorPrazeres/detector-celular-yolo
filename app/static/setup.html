@@ -28,6 +28,8 @@
     <script src="/static/setup.js" defer></script>
   </head>
   <body class="setup-page">
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
     <header class="topbar">
       <a class="brand" href="/" aria-label="Sentinela, configuração inicial">
         <span class="brand-mark" aria-hidden="true">S</span>
@@ -36,18 +38,50 @@
           <span>VISÃO COMPUTACIONAL</span>
         </span>
       </a>
+      <div class="setup-header-actions">
+        <span id="theme-status" class="visually-hidden" aria-live="polite"></span>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Ativar tema escuro"
+          aria-pressed="false"
+          title="Alternar tema"
+        >
+          <svg class="theme-icon theme-icon-light" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+          </svg>
+          <svg class="theme-icon theme-icon-dark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.5 8.5 0 1 0 20.2 15.5Z"></path>
+          </svg>
+        </button>
+      </div>
     </header>
 
-    <main class="setup-shell">
-      <section class="panel setup-card" aria-labelledby="setup-title">
-        <p class="eyebrow">PRIMEIRO ACESSO <span> / </span> SEGURANÇA</p>
-        <h1 id="setup-title">Crie seu usuário e senha</h1>
-        <p class="setup-description">
-          Configure as credenciais que protegerão o painel e as câmeras.
+    <main id="conteudo" class="setup-shell">
+      <section class="setup-intro" aria-labelledby="setup-title">
+        <p class="eyebrow">CONFIGURAÇÃO INICIAL</p>
+        <h1 id="setup-title">Acesso protegido desde o primeiro login.</h1>
+        <p class="setup-intro-copy">
+          Crie a conta que será usada para abrir o painel e gerenciar suas câmeras.
         </p>
+        <p class="setup-security-note">
+          Sua senha é protegida antes de ser armazenada.
+        </p>
+      </section>
+
+      <section class="panel setup-card" aria-labelledby="setup-form-title">
+        <div class="setup-card-heading">
+          <p class="setup-card-kicker">SUA CONTA</p>
+          <h2 id="setup-form-title">Crie suas credenciais</h2>
+          <p class="setup-description">
+            Escolha um usuário e uma senha exclusiva para este painel.
+          </p>
+        </div>
 
         <form id="setup-form" class="setup-form">
-          <label class="camera-form-field">
+          <label class="setup-field" for="setup-username">
             <span>Usuário</span>
             <input
               id="setup-username"
@@ -59,7 +93,7 @@
               required
             >
           </label>
-          <label class="camera-form-field">
+          <label class="setup-field" for="setup-password">
             <span>Senha</span>
             <input
               id="setup-password"
@@ -73,7 +107,7 @@
             >
             <small id="password-hint">Use pelo menos 12 caracteres.</small>
           </label>
-          <label class="camera-form-field">
+          <label class="setup-field" for="setup-confirm-password">
             <span>Confirme a senha</span>
             <input
               id="setup-confirm-password"
