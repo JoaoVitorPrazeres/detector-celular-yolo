@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#F8F9FC">
+    <meta name="description" content="Entre no painel Sentinela para acompanhar suas câmeras.">
+    <title>Entrar — Sentinela</title>
+    <script>
+      (() => {
+        let savedTheme = null;
+        try {
+          savedTheme = localStorage.getItem("sentinela-theme");
+        } catch {
+          // Theme preference remains available for this page view.
+        }
+        const theme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === "dark" ? "#0E0E1B" : "#F8F9FC";
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/login.js" defer></script>
+  </head>
+  <body class="setup-page">
+    <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+    <header class="topbar">
+      <a class="brand" href="/login" aria-label="Sentinela, entrar">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-copy">
+          <strong translate="no">sentinela</strong>
+          <span>VISÃO COMPUTACIONAL</span>
+        </span>
+      </a>
+      <div class="setup-header-actions">
+        <span id="theme-status" class="visually-hidden" aria-live="polite"></span>
+        <button
+          id="theme-toggle"
+          class="theme-toggle"
+          type="button"
+          aria-label="Ativar tema escuro"
+          aria-pressed="false"
+          title="Alternar tema"
+        >
+          <svg class="theme-icon theme-icon-light" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+          </svg>
+          <svg class="theme-icon theme-icon-dark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.5 8.5 0 1 0 20.2 15.5Z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="conteudo" class="setup-shell login-shell">
+      <section class="setup-intro" aria-labelledby="login-title">
+        <p class="eyebrow">PAINEL DE MONITORAMENTO</p>
+        <h1 id="login-title">Suas câmeras, em um só lugar.</h1>
+        <p class="setup-intro-copy">
+          Entre para acompanhar a detecção de celulares e revisar as capturas.
+        </p>
+        <p class="setup-security-note">
+          Acesso protegido pelas credenciais configuradas para este painel.
+        </p>
+      </section>
+
+      <section class="panel setup-card login-card" aria-labelledby="login-form-title">
+        <div class="setup-card-heading">
+          <p class="setup-card-kicker">BEM-VINDO DE VOLTA</p>
+          <h2 id="login-form-title">Entrar no painel</h2>
+          <p class="setup-description">Informe seu usuário e sua senha para continuar.</p>
+        </div>
+
+        <form id="login-form" class="setup-form">
+          <label class="setup-field" for="login-username">
+            <span>Usuário</span>
+            <input
+              id="login-username"
+              name="username"
+              type="text"
+              maxlength="64"
+              autocomplete="username"
+              required
+            >
+          </label>
+          <label class="setup-field" for="login-password">
+            <span>Senha</span>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              maxlength="1024"
+              autocomplete="current-password"
+              required
+            >
+          </label>
+          <p id="login-error" class="setup-error" role="alert" aria-live="polite"></p>
+          <button id="login-submit" class="button button-start" type="submit">
+            Entrar
+          </button>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>

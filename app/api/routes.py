@@ -13,7 +13,7 @@ from fastapi import (
     Response,
     status,
 )
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.security import HTTPBasicCredentials
 
 from app.api.dependencies import (
@@ -22,6 +22,7 @@ from app.api.dependencies import (
     authenticate,
     basic_auth,
     is_auth_configured,
+    verify_credentials,
 )
 from app.api.runtime import (
     ApiRuntime,
@@ -30,6 +31,7 @@ from app.api.runtime import (
 )
 from app.api.schemas import (
     AddCameraRequest,
+    AuthLoginRequest,
     AuthSetupRequest,
     AuthSetupStatusResponse,
     CameraStatusResponse,
@@ -44,6 +46,12 @@ from app.core.config import CameraConfig
 from app.core.logging import redact_sensitive_urls
 from app.domain.entities import DetectionStatus
 from app.infrastructure.auth_repository import AuthCredentialRepository
+from app.infrastructure.auth_session import (
+    SESSION_COOKIE_NAME,
+    SESSION_MAX_AGE_SECONDS,
+    create_session_token,
+    read_session_token,
+)
 from app.services.camera_manager import DuplicateCameraError, ManagedCamera
 from app.services.frame_publisher import FramePublisher
 
@@ -121,14 +129,33 @@ def home(
     credentials: Annotated[
         HTTPBasicCredentials | None, Depends(basic_auth)
     ],
-) -> FileResponse:
+) -> Response:
     if not is_auth_configured(request):
         return FileResponse(
             _STATIC_DIRECTORY / "setup.html",
             headers={"Cache-Control": "no-store"},
         )
-    authenticate(credentials, request)
-    return FileResponse(_STATIC_DIRECTORY / "index.html")
+    if _has_session(request):
+        return FileResponse(_STATIC_DIRECTORY / "index.html")
+    if credentials is not None:
+        authenticate(credentials, request)
+        return FileResponse(_STATIC_DIRECTORY / "index.html")
+    return RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
+
+
+@router.get("/login", include_in_schema=False)
+def login_page(request: Request) -> Response:
+    if not is_auth_configured(request):
+        return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
+    if _has_session(request):
+        return RedirectResponse(
+            "/static/index.html",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+    return FileResponse(
+        _STATIC_DIRECTORY / "login.html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/static/{filename}", include_in_schema=False)
@@ -138,21 +165,87 @@ def static_asset(
     credentials: Annotated[
         HTTPBasicCredentials | None, Depends(basic_auth)
     ],
-) -> FileResponse:
+) -> Response:
     if filename == "index.html":
         if not is_auth_configured(request):
-            return FileResponse(
-                _STATIC_DIRECTORY / "setup.html",
-                headers={"Cache-Control": "no-store"},
-            )
-        authenticate(credentials, request)
+            return RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
+        if not _has_session(request):
+            if credentials is None:
+                return RedirectResponse(
+                    "/login",
+                    status_code=status.HTTP_303_SEE_OTHER,
+                )
+            authenticate(credentials, request)
         return FileResponse(_STATIC_DIRECTORY / filename)
-    if filename not in {"app.css", "app.js", "setup.js"}:
+    if filename == "login.html":
+        return RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
+    if filename not in {"app.css", "app.js", "login.js", "setup.js"}:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Arquivo estático não encontrado.",
         )
     return FileResponse(_STATIC_DIRECTORY / filename)
+
+
+def _has_session(request: Request) -> bool:
+    return read_session_token(
+        request.cookies.get(SESSION_COOKIE_NAME),
+        request.app.state.session_secret,
+    ) is not None
+
+
+def _set_session_cookie(response: Response, request: Request, username: str) -> None:
+    token = create_session_token(username, request.app.state.session_secret)
+    response.set_cookie(
+        SESSION_COOKIE_NAME,
+        token,
+        max_age=SESSION_MAX_AGE_SECONDS,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+        path="/",
+    )
+
+
+@router.post("/api/auth/login", status_code=status.HTTP_204_NO_CONTENT)
+def login(
+    login_request: AuthLoginRequest,
+    request: Request,
+) -> Response:
+    if not is_auth_configured(request):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Crie as credenciais iniciais antes de entrar.",
+        )
+    if not verify_credentials(
+        login_request.username,
+        login_request.password,
+        request,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuário ou senha incorretos.",
+        )
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    _set_session_cookie(response, request, login_request.username)
+    return response
+
+
+@router.post(
+    "/api/auth/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={401: {"model": ErrorResponse}},
+)
+def logout(request: Request, _user: AuthenticatedUser) -> Response:
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    response.delete_cookie(
+        SESSION_COOKIE_NAME,
+        httponly=True,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+        path="/",
+    )
+    return response
 
 
 @router.get(
@@ -183,7 +276,9 @@ def setup_authentication(
             status_code=status.HTTP_409_CONFLICT,
             detail="O usuário inicial já foi configurado.",
         )
-    return Response(status_code=status.HTTP_201_CREATED)
+    response = Response(status_code=status.HTTP_201_CREATED)
+    _set_session_cookie(response, request, setup.username)
+    return response
 
 
 @router.get(

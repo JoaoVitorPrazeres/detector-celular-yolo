@@ -123,10 +123,12 @@ Abra <http://127.0.0.1:8765/static/index.html> no navegador e autentique-se
 com as credenciais
 configuradas no `.env`. Se `AUTH_USERNAME` e `AUTH_PASSWORD` estiverem vazios,
 a primeira visita mostrará um formulário para criar o usuário e a senha (mínimo
-de 12 caracteres). As credenciais criadas ficam em `.auth-config.json`, com a
-senha armazenada como hash; esse arquivo não deve ser compartilhado. A detecção
-começa somente quando você clicar em **Iniciar** no cartão da câmera desejada.
-Cada câmera pode ser iniciada e parada independentemente.
+de 12 caracteres). Após criar a conta, você entra automaticamente. Nos próximos
+acessos, use a tela de login; a sessão fica em um cookie protegido e expira após
+12 horas. As credenciais criadas ficam em `.auth-config.json`, com a senha
+armazenada como hash; esse arquivo não deve ser compartilhado. A detecção começa
+somente quando você clicar em **Iniciar** no cartão da câmera desejada. Cada
+câmera pode ser iniciada e parada independentemente.
 
 Para evitar o limite de conexões simultâneas dos navegadores para streams
 MJPEG, a interface mantém aberto apenas o vídeo da câmera selecionada. Os
@@ -149,6 +151,7 @@ Variáveis definidas no ambiente têm precedência.
 | `CAMERAS` | vazio | Lista JSON de câmeras; quando definida, substitui `CAMERA_SOURCE` |
 | `CAMERA_CONFIG_PATH` | `.camera-config.json` | Arquivo local para câmeras cadastradas pela interface |
 | `AUTH_CONFIG_PATH` | `.auth-config.json` | Arquivo local protegido para a conta criada no primeiro acesso |
+| `AUTH_SESSION_SECRET_PATH` | `.auth-session-secret` | Chave local protegida para assinar sessões do navegador |
 | `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou stream RTSP/HTTP/HTTPS) |
 | `MODEL_PATH` | `models/yolo11n.pt` | Caminho dos pesos YOLO |
 | `IMAGE_DIRECTORY` | `/srv/compartilhada` | Diretório local onde as capturas são salvas |
@@ -158,8 +161,8 @@ Variáveis definidas no ambiente têm precedência.
 | `PROCESS_EVERY_N_FRAMES` | `4` | Executa inferência a cada N quadros consumidos |
 | `JPEG_QUALITY` | `80` | Qualidade JPEG da transmissão e das capturas |
 | `CAPTURE_COOLDOWN_SECONDS` | `1` | Intervalo mínimo entre capturas |
-| `AUTH_USERNAME` | vazio | Usuário HTTP Basic opcional; se omitido junto com a senha, use o cadastro inicial |
-| `AUTH_PASSWORD` | vazio | Senha HTTP Basic opcional; configure junto com `AUTH_USERNAME` |
+| `AUTH_USERNAME` | vazio | Usuário opcional para login no painel; configure junto com `AUTH_PASSWORD` |
+| `AUTH_PASSWORD` | vazio | Senha opcional para login no painel; configure junto com `AUTH_USERNAME` |
 | `LOG_LEVEL` | `INFO` | Nível de logging |
 
 Para usar uma câmera RTSP, defina a fonte como `rtsp://camera.local:554/live`.

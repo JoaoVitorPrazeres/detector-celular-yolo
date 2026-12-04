@@ -12,6 +12,7 @@ from app.api.runtime import ApiRuntime, build_runtime
 from app.core.config import Settings
 from app.core.logging import configure_logging
 from app.infrastructure.auth_repository import AuthCredentialRepository
+from app.infrastructure.auth_session import load_or_create_session_secret
 
 RuntimeFactory = Callable[[Settings, logging.Logger], ApiRuntime]
 
@@ -54,6 +55,9 @@ def create_app(
         lifespan=lifespan,
     )
     application.state.settings = app_settings
+    application.state.session_secret = load_or_create_session_secret(
+        app_settings.auth_session_secret_path
+    )
     application.state.auth_repository = AuthCredentialRepository(
         app_settings.auth_config_path
     )

@@ -6,6 +6,7 @@ __pycache__/
 ..camera-config.json.*.tmp
 .auth-config.json
 ..auth-config.json.*.tmp
+.auth-session-secret
 *.pyc
 venv/
 .venv/

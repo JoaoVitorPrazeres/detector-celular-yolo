@@ -12,6 +12,11 @@ from app.api.runtime import ApiRuntime
 from app.core.config import CameraConfig, Settings
 from app.domain.entities import DetectionStatus
 from app.infrastructure.camera_config_repository import CameraConfigRepository
+from app.infrastructure.auth_session import (
+    create_session_token,
+    load_or_create_session_secret,
+    read_session_token,
+)
 from app.domain.interfaces import ImageRepository
 from app.infrastructure.image_repository import FileSystemImageRepository
 from app.services.camera_manager import CameraManager, ManagedCamera
@@ -184,6 +189,7 @@ def test_dashboard_and_static_assets_are_served_with_authentication(
     static_dashboard = client.get("/static/index.html")
     stylesheet = client.get("/static/app.css")
     script = client.get("/static/app.js")
+    login_script = client.get("/static/login.js")
     unknown_asset = client.get("/static/unknown.js")
 
     assert dashboard.status_code == 200
@@ -195,9 +201,12 @@ def test_dashboard_and_static_assets_are_served_with_authentication(
     assert stylesheet.status_code == 200
     assert "prefers-reduced-motion" in stylesheet.text
     assert script.status_code == 200
+    assert login_script.status_code == 200
+    assert "/api/auth/login" in login_script.text
     assert "/api/cameras" in script.text
     assert "refreshGallery" in script.text
     assert 'id="camera-form"' in dashboard.text
+    assert 'id="logout-button"' in dashboard.text
     assert 'id="camera-source-type"' in dashboard.text
     assert 'id="camera-id"' not in dashboard.text
     assert (
@@ -222,9 +231,14 @@ def test_dashboard_requires_basic_auth(tmp_path: Path) -> None:
     with TestClient(app) as client:
         response = client.get("/")
         static_dashboard = client.get("/static/index.html")
+        login_page = client.get("/login")
 
-    assert response.status_code == 401
-    assert static_dashboard.status_code == 401
+    assert response.status_code == 200
+    assert 'id="login-form"' in response.text
+    assert static_dashboard.status_code == 200
+    assert 'id="login-form"' in static_dashboard.text
+    assert login_page.status_code == 200
+    assert 'id="login-form"' in login_page.text
 
 
 def test_routes_reject_invalid_basic_auth(
@@ -305,8 +319,11 @@ def test_first_run_setup_persists_hashed_credentials_and_is_one_time(
 
     stored = auth_path.read_text(encoding="utf-8")
     assert created.status_code == 201
+    assert "httponly" in created.headers["set-cookie"].lower()
+    assert "samesite=lax" in created.headers["set-cookie"].lower()
     assert replay.status_code == 409
-    assert unauthenticated.status_code == 401
+    assert unauthenticated.status_code == 200
+    assert 'id="camera-grid"' in unauthenticated.text
     assert authenticated.status_code == 200
     assert "a-strong-password" not in stored
     assert '"username": "operator"' in stored
@@ -327,6 +344,74 @@ def test_first_run_setup_persists_hashed_credentials_and_is_one_time(
         )
 
     assert after_restart.status_code == 200
+
+
+def test_login_creates_session_and_logout_clears_it(tmp_path: Path) -> None:
+    runtime = ApiRuntime(
+        cast(DetectionService, FakeDetectionService()),
+        FileSystemImageRepository(tmp_path / "images"),
+        FramePublisher(),
+    )
+    settings = Settings(
+        _env_file=None,
+        auth_username="operator",
+        auth_password="correct horse",
+        auth_config_path=tmp_path / "auth.json",
+        auth_session_secret_path=tmp_path / "session-secret",
+        image_directory=tmp_path / "images",
+    )
+    app = create_app(settings, runtime_factory=lambda config, logger: runtime)
+
+    with TestClient(app) as client:
+        login_page = client.get("/login")
+        invalid_login = client.post(
+            "/api/auth/login",
+            json={"username": "operator", "password": "wrong"},
+        )
+        login = client.post(
+            "/api/auth/login",
+            json={"username": "operator", "password": "correct horse"},
+        )
+        dashboard = client.get("/static/index.html")
+        protected_status = client.get("/api/status")
+        session_cookie = client.cookies.get("sentinela_session")
+        logout = client.post("/api/auth/logout")
+        after_logout = client.get("/api/status")
+
+    assert login_page.status_code == 200
+    assert invalid_login.status_code == 401
+    assert login.status_code == 204
+    assert "httponly" in login.headers["set-cookie"].lower()
+    assert "samesite=lax" in login.headers["set-cookie"].lower()
+    assert dashboard.status_code == 200
+    assert protected_status.status_code == 200
+    assert logout.status_code == 204
+    assert after_logout.status_code == 401
+    assert session_cookie is not None
+
+    restarted_app = create_app(
+        settings,
+        runtime_factory=lambda config, logger: runtime,
+    )
+    with TestClient(restarted_app) as restarted_client:
+        restarted_client.cookies.set("sentinela_session", session_cookie)
+        after_restart = restarted_client.get("/api/status")
+
+    assert after_restart.status_code == 200
+
+
+def test_session_tokens_use_persistent_secret_and_reject_tampering(
+    tmp_path: Path,
+) -> None:
+    secret_path = tmp_path / "session-secret"
+    secret = load_or_create_session_secret(secret_path)
+    token = create_session_token("operator", secret)
+    altered_token = f"{token[:-1]}{'A' if token[-1] != 'A' else 'B'}"
+
+    assert load_or_create_session_secret(secret_path) == secret
+    assert secret_path.stat().st_mode & 0o777 == 0o600
+    assert read_session_token(token, secret) == "operator"
+    assert read_session_token(altered_token, secret) is None
 
 
 def test_first_run_setup_rejects_weak_password(tmp_path: Path) -> None:

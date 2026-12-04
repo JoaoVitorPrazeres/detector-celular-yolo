@@ -4,6 +4,7 @@ const PAGE_QUERY_SIZE = PAGE_SIZE + 1;
 const elements = {
   clock: document.querySelector("#clock"),
   themeToggle: document.querySelector("#theme-toggle"),
+  logout: document.querySelector("#logout-button"),
   connection: document.querySelector("#connection-label"),
   statusDot: document.querySelector("#status-dot"),
   statusLabel: document.querySelector("#status-label"),
@@ -77,6 +78,17 @@ elements.themeToggle.addEventListener("click", () => {
     document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   themeManuallySelected = true;
   setTheme(nextTheme, true);
+});
+
+elements.logout.addEventListener("click", async () => {
+  elements.logout.disabled = true;
+  try {
+    await request("/api/auth/logout", { method: "POST" });
+    window.location.assign("/login");
+  } catch (error) {
+    elements.logout.disabled = false;
+    showNotice(`Não foi possível encerrar a sessão: ${error.message}`, true);
+  }
 });
 
 function showNotice(message, isError = false) {

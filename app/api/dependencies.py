@@ -1,9 +1,14 @@
+import secrets
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from app.api.runtime import ApiRuntime
+from app.infrastructure.auth_session import (
+    SESSION_COOKIE_NAME,
+    read_session_token,
+)
 from app.infrastructure.auth_repository import AuthCredentialRepository
 
 basic_auth = HTTPBasic(auto_error=False)
@@ -35,7 +40,13 @@ def authenticate(
     credentials: Annotated[HTTPBasicCredentials | None, Depends(basic_auth)],
     request: Request,
 ) -> str:
-    settings = request.app.state.settings
+    session_username = read_session_token(
+        request.cookies.get(SESSION_COOKIE_NAME),
+        request.app.state.session_secret,
+    )
+    if session_username is not None:
+        return session_username
+
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -43,15 +54,25 @@ def authenticate(
             headers={"WWW-Authenticate": "Basic"},
         )
 
-    import secrets
+    if verify_credentials(credentials.username, credentials.password, request):
+        return credentials.username
 
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Credenciais inválidas.",
+        headers={"WWW-Authenticate": "Basic"},
+    )
+
+
+def verify_credentials(username: str, password: str, request: Request) -> bool:
+    settings = request.app.state.settings
     if settings.auth_username and settings.auth_password:
         username_matches = secrets.compare_digest(
-            credentials.username.encode("utf-8"),
+            username.encode("utf-8"),
             settings.auth_username.encode("utf-8"),
         )
         password_matches = secrets.compare_digest(
-            credentials.password.encode("utf-8"),
+            password.encode("utf-8"),
             settings.auth_password.get_secret_value().encode("utf-8"),
         )
     else:
@@ -60,22 +81,15 @@ def authenticate(
         username_matches = (
             stored is not None
             and secrets.compare_digest(
-                credentials.username.encode("utf-8"),
+                username.encode("utf-8"),
                 stored.username.encode("utf-8"),
             )
         )
         password_matches = (
             stored is not None
-            and repository.verify(stored, credentials.password)
+            and repository.verify(stored, password)
         )
-    if not (username_matches and password_matches):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Credenciais inválidas.",
-            headers={"WWW-Authenticate": "Basic"},
-        )
-
-    return credentials.username
+    return username_matches and password_matches
 
 
 AuthenticatedUser = Annotated[str, Depends(authenticate)]

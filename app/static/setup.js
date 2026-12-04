@@ -88,7 +88,7 @@ form.addEventListener("submit", async (event) => {
       throw new Error(detail);
     }
 
-    window.location.assign("/");
+    window.location.assign("/static/index.html");
   } catch (error) {
     errorMessage.textContent = error.message;
     submit.disabled = false;
