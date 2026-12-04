@@ -179,3 +179,19 @@ class DetectionActionResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class AuthSetupRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=12, max_length=1024)
+
+    @model_validator(mode="after")
+    def validate_username(self) -> "AuthSetupRequest":
+        self.username = self.username.strip()
+        if not self.username:
+            raise ValueError("Informe um nome de usuário.")
+        return self
+
+
+class AuthSetupStatusResponse(BaseModel):
+    setup_required: bool

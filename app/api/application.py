@@ -11,6 +11,7 @@ from app.api.routes import router
 from app.api.runtime import ApiRuntime, build_runtime
 from app.core.config import Settings
 from app.core.logging import configure_logging
+from app.infrastructure.auth_repository import AuthCredentialRepository
 
 RuntimeFactory = Callable[[Settings, logging.Logger], ApiRuntime]
 
@@ -26,9 +27,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        if not app_settings.auth_username or not app_settings.auth_password:
+        if bool(app_settings.auth_username) != bool(app_settings.auth_password):
             raise RuntimeError(
-                "Configure AUTH_USERNAME e AUTH_PASSWORD antes de iniciar a API."
+                "Configure AUTH_USERNAME e AUTH_PASSWORD juntos, ou deixe ambos vazios."
             )
         application.state.runtime = await asyncio.to_thread(
             factory, app_settings, logger
@@ -53,6 +54,9 @@ def create_app(
         lifespan=lifespan,
     )
     application.state.settings = app_settings
+    application.state.auth_repository = AuthCredentialRepository(
+        app_settings.auth_config_path
+    )
     application.include_router(router)
 
     @application.exception_handler(RequestValidationError)

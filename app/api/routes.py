@@ -4,10 +4,25 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.security import HTTPBasicCredentials
 
-from app.api.dependencies import AuthenticatedUser, RuntimeDependency
+from app.api.dependencies import (
+    AuthenticatedUser,
+    RuntimeDependency,
+    authenticate,
+    basic_auth,
+    is_auth_configured,
+)
 from app.api.runtime import (
     ApiRuntime,
     CameraActiveError,
@@ -15,6 +30,8 @@ from app.api.runtime import (
 )
 from app.api.schemas import (
     AddCameraRequest,
+    AuthSetupRequest,
+    AuthSetupStatusResponse,
     CameraStatusResponse,
     DetectionActionResponse,
     DetectionStatusResponse,
@@ -26,6 +43,7 @@ from app.api.schemas import (
 from app.core.config import CameraConfig
 from app.core.logging import redact_sensitive_urls
 from app.domain.entities import DetectionStatus
+from app.infrastructure.auth_repository import AuthCredentialRepository
 from app.services.camera_manager import DuplicateCameraError, ManagedCamera
 from app.services.frame_publisher import FramePublisher
 
@@ -98,18 +116,60 @@ def _default_camera(runtime: ApiRuntime, request: Request) -> ManagedCamera:
 
 
 @router.get("/", include_in_schema=False)
-def home(_user: AuthenticatedUser) -> FileResponse:
+def home(
+    request: Request,
+    credentials: Annotated[
+        HTTPBasicCredentials | None, Depends(basic_auth)
+    ],
+) -> FileResponse:
+    if not is_auth_configured(request):
+        return FileResponse(
+            _STATIC_DIRECTORY / "setup.html",
+            headers={"Cache-Control": "no-store"},
+        )
+    authenticate(credentials, request)
     return FileResponse(_STATIC_DIRECTORY / "index.html")
 
 
 @router.get("/static/{filename}", include_in_schema=False)
-def static_asset(filename: str, _user: AuthenticatedUser) -> FileResponse:
-    if filename not in {"app.css", "app.js"}:
+def static_asset(filename: str) -> FileResponse:
+    if filename not in {"app.css", "app.js", "setup.js"}:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Arquivo estático não encontrado.",
         )
     return FileResponse(_STATIC_DIRECTORY / filename)
+
+
+@router.get(
+    "/api/auth/setup-status",
+    response_model=AuthSetupStatusResponse,
+)
+def auth_setup_status(request: Request) -> AuthSetupStatusResponse:
+    return AuthSetupStatusResponse(setup_required=not is_auth_configured(request))
+
+
+@router.post(
+    "/api/auth/setup",
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"model": ErrorResponse}},
+)
+def setup_authentication(
+    setup: AuthSetupRequest,
+    request: Request,
+) -> Response:
+    if is_auth_configured(request):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="O usuário inicial já foi configurado.",
+        )
+    repository: AuthCredentialRepository = request.app.state.auth_repository
+    if not repository.create(setup.username, setup.password):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="O usuário inicial já foi configurado.",
+        )
+    return Response(status_code=status.HTTP_201_CREATED)
 
 
 @router.get(

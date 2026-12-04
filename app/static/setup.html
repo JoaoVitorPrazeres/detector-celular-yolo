@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#F8F9FC">
+    <meta name="description" content="Crie as credenciais de acesso ao painel Sentinela.">
+    <title>Configuração inicial — Sentinela</title>
+    <script>
+      (() => {
+        let savedTheme = null;
+        try {
+          savedTheme = localStorage.getItem("sentinela-theme");
+        } catch {
+          // Theme preference remains available for this page view.
+        }
+        const theme = savedTheme === "light" || savedTheme === "dark"
+          ? savedTheme
+          : window.matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === "dark" ? "#0E0E1B" : "#F8F9FC";
+      })();
+    </script>
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/setup.js" defer></script>
+  </head>
+  <body class="setup-page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Sentinela, configuração inicial">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span class="brand-copy">
+          <strong>sentinela</strong>
+          <span>VISÃO COMPUTACIONAL</span>
+        </span>
+      </a>
+    </header>
+
+    <main class="setup-shell">
+      <section class="panel setup-card" aria-labelledby="setup-title">
+        <p class="eyebrow">PRIMEIRO ACESSO <span> / </span> SEGURANÇA</p>
+        <h1 id="setup-title">Crie seu usuário e senha</h1>
+        <p class="setup-description">
+          Configure as credenciais que protegerão o painel e as câmeras.
+        </p>
+
+        <form id="setup-form" class="setup-form">
+          <label class="camera-form-field">
+            <span>Usuário</span>
+            <input
+              id="setup-username"
+              name="username"
+              type="text"
+              minlength="1"
+              maxlength="64"
+              autocomplete="username"
+              required
+            >
+          </label>
+          <label class="camera-form-field">
+            <span>Senha</span>
+            <input
+              id="setup-password"
+              name="password"
+              type="password"
+              minlength="12"
+              maxlength="1024"
+              autocomplete="new-password"
+              aria-describedby="password-hint"
+              required
+            >
+            <small id="password-hint">Use pelo menos 12 caracteres.</small>
+          </label>
+          <label class="camera-form-field">
+            <span>Confirme a senha</span>
+            <input
+              id="setup-confirm-password"
+              name="confirm-password"
+              type="password"
+              minlength="12"
+              maxlength="1024"
+              autocomplete="new-password"
+              required
+            >
+          </label>
+          <p id="setup-error" class="setup-error" role="alert" aria-live="polite"></p>
+          <button id="setup-submit" class="button button-start" type="submit">
+            Criar usuário e senha
+          </button>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
