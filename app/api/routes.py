@@ -132,7 +132,21 @@ def home(
 
 
 @router.get("/static/{filename}", include_in_schema=False)
-def static_asset(filename: str) -> FileResponse:
+def static_asset(
+    filename: str,
+    request: Request,
+    credentials: Annotated[
+        HTTPBasicCredentials | None, Depends(basic_auth)
+    ],
+) -> FileResponse:
+    if filename == "index.html":
+        if not is_auth_configured(request):
+            return FileResponse(
+                _STATIC_DIRECTORY / "setup.html",
+                headers={"Cache-Control": "no-store"},
+            )
+        authenticate(credentials, request)
+        return FileResponse(_STATIC_DIRECTORY / filename)
     if filename not in {"app.css", "app.js", "setup.js"}:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

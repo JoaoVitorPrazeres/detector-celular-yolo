@@ -181,11 +181,14 @@ def test_dashboard_and_static_assets_are_served_with_authentication(
     client, _ = api_client
 
     dashboard = client.get("/")
+    static_dashboard = client.get("/static/index.html")
     stylesheet = client.get("/static/app.css")
     script = client.get("/static/app.js")
     unknown_asset = client.get("/static/unknown.js")
 
     assert dashboard.status_code == 200
+    assert static_dashboard.status_code == 200
+    assert 'id="camera-grid"' in static_dashboard.text
     assert "Sentinela" in dashboard.text
     assert 'id="camera-grid"' in dashboard.text
     assert 'id="filter-camera"' in dashboard.text
@@ -218,8 +221,10 @@ def test_dashboard_requires_basic_auth(tmp_path: Path) -> None:
 
     with TestClient(app) as client:
         response = client.get("/")
+        static_dashboard = client.get("/static/index.html")
 
     assert response.status_code == 401
+    assert static_dashboard.status_code == 401
 
 
 def test_routes_reject_invalid_basic_auth(

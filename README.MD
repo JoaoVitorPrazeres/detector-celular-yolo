@@ -116,10 +116,11 @@ baixá-lo novamente.
 Inicie o servidor:
 
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-Abra <http://127.0.0.1:8000> no navegador e autentique-se com as credenciais
+Abra <http://127.0.0.1:8765/static/index.html> no navegador e autentique-se
+com as credenciais
 configuradas no `.env`. Se `AUTH_USERNAME` e `AUTH_PASSWORD` estiverem vazios,
 a primeira visita mostrará um formulário para criar o usuário e a senha (mínimo
 de 12 caracteres). As credenciais criadas ficam em `.auth-config.json`, com a
@@ -133,7 +134,8 @@ status e FPS de todas as câmeras continuam sendo atualizados.
 
 Por padrão, o servidor escuta apenas na própria máquina. Para acessá-lo de
 outro dispositivo na rede local, inicie com
-`uvicorn app.main:app --host 0.0.0.0 --port 8000` e acesse pelo endereço IP do
+`uvicorn app.main:app --host 0.0.0.0 --port 8765` e acesse
+`http://<IP-DO-COMPUTADOR>:8765/static/index.html` pelo endereço IP do
 computador que executa a aplicação. Faça isso apenas em uma rede confiável,
 com credenciais fortes; não exponha o servidor diretamente à internet.
 
@@ -150,6 +152,8 @@ Variáveis definidas no ambiente têm precedência.
 | `CAMERA_SOURCE` | `0` | Fonte de uma câmera no modo compatível (webcam, arquivo ou stream RTSP/HTTP/HTTPS) |
 | `MODEL_PATH` | `models/yolo11n.pt` | Caminho dos pesos YOLO |
 | `IMAGE_DIRECTORY` | `/srv/compartilhada` | Diretório local onde as capturas são salvas |
+| `HOST` | `127.0.0.1` | Endereço de escuta do servidor |
+| `PORT` | `8765` | Porta da aplicação web |
 | `CONFIDENCE` | `0.25` | Confiança mínima das detecções (de 0 a 1) |
 | `PROCESS_EVERY_N_FRAMES` | `4` | Executa inferência a cada N quadros consumidos |
 | `JPEG_QUALITY` | `80` | Qualidade JPEG da transmissão e das capturas |
