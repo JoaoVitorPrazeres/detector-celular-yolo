@@ -34,6 +34,9 @@ const elements = {
   filterStart: document.querySelector("#filter-start"),
   filterEnd: document.querySelector("#filter-end"),
   clearFilter: document.querySelector("#clear-filter"),
+  imageDirectoryForm: document.querySelector("#image-directory-form"),
+  imageDirectory: document.querySelector("#image-directory"),
+  imageDirectorySubmit: document.querySelector("#image-directory-submit"),
   notice: document.querySelector("#notice"),
 };
 
@@ -398,6 +401,40 @@ function selectCamera(cameraId) {
   for (const camera of cameras) updateCameraCard(camera);
 }
 
+async function refreshImageDirectory() {
+  try {
+    const response = await request("/api/settings/images");
+    const settings = await response.json();
+    elements.imageDirectory.value = settings.directory;
+  } catch (error) {
+    showNotice(`Não foi possível carregar a pasta de imagens: ${error.message}`, true);
+  }
+}
+
+async function updateImageDirectory(event) {
+  event.preventDefault();
+  if (!elements.imageDirectoryForm.reportValidity()) return;
+
+  elements.imageDirectorySubmit.disabled = true;
+  elements.imageDirectorySubmit.setAttribute("aria-busy", "true");
+  try {
+    const response = await request("/api/settings/images", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ directory: elements.imageDirectory.value.trim() }),
+    });
+    const settings = await response.json();
+    elements.imageDirectory.value = settings.directory;
+    showNotice("Pasta de imagens atualizada.");
+    await refreshGallery({ resetOffset: true });
+  } catch (error) {
+    showNotice(`Não foi possível alterar a pasta de imagens: ${error.message}`, true);
+  } finally {
+    elements.imageDirectorySubmit.disabled = false;
+    elements.imageDirectorySubmit.removeAttribute("aria-busy");
+  }
+}
+
 async function refreshCameras() {
   try {
     const response = await request("/api/cameras");
@@ -703,6 +740,8 @@ elements.filterStart.addEventListener("change", () =>
 elements.filterEnd.addEventListener("change", () =>
   refreshGallery({ resetOffset: true }),
 );
+elements.imageDirectoryForm.addEventListener("submit", updateImageDirectory);
+
 elements.clearFilter.addEventListener("click", () => {
   elements.filterCamera.value = "";
   elements.filterStart.value = "";
@@ -722,6 +761,7 @@ updateClock();
 updateCameraSourceFields();
 window.setInterval(updateClock, 1000);
 void refreshCameras();
+void refreshImageDirectory();
 void refreshGallery();
 window.setInterval(refreshCameras, 2500);
 window.setInterval(() => refreshGallery(), 15000);

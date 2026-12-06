@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Protocol
 
 from .entities import Detection, StoredImage
@@ -61,3 +62,10 @@ class ImageRepository(Protocol):
 
     def read(self, relative_path: str) -> bytes | None:
         """Return image bytes, or None when the image does not exist."""
+
+    @property
+    def directory(self) -> Path:
+        """Return the configured storage directory."""
+
+    def set_directory(self, directory: Path) -> None:
+        """Replace the storage directory."""

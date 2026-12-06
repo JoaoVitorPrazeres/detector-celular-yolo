@@ -21,6 +21,22 @@ class ImagePage(BaseModel):
     limit: int
 
 
+class ImageDirectoryResponse(BaseModel):
+    directory: str
+
+
+class UpdateImageDirectoryRequest(BaseModel):
+    directory: str = Field(min_length=1, max_length=4096)
+
+    @model_validator(mode="after")
+    def validate_directory(self) -> "UpdateImageDirectoryRequest":
+        if not self.directory.strip():
+            raise ValueError("Informe uma pasta válida.")
+        if "\x00" in self.directory:
+            raise ValueError("Informe uma pasta válida.")
+        return self
+
+
 class DetectionStatusResponse(BaseModel):
     running: bool
     fps: float

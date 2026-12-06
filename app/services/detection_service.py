@@ -88,13 +88,23 @@ class DetectionService:
             thread = self._thread
             thread.start()
 
+        if getattr(self._frame_source, "is_live", False):
+            return True
+
         if not self._startup_event.wait(timeout=10):
+            with self._state_lock:
+                startup_error = self._last_error
             self.stop()
+            if startup_error and getattr(self._frame_source, "is_live", False):
+                raise RuntimeError(f"Falha ao iniciar a detecção: {startup_error}")
             raise RuntimeError("Tempo esgotado ao iniciar a fonte de vídeo.")
 
         with self._state_lock:
             startup_error = self._last_error
-        if startup_error and not getattr(self._frame_source, "is_live", False):
+            is_running = self._running
+        if startup_error and not (
+            getattr(self._frame_source, "is_live", False) and is_running
+        ):
             raise RuntimeError(f"Falha ao iniciar a detecção: {startup_error}")
         return True
 
@@ -130,10 +140,8 @@ class DetectionService:
         error_message: str | None = None
         try:
             if getattr(self._frame_source, "is_live", False):
-                with self._state_lock:
-                    self._running = True
-                self._startup_event.set()
                 startup_signaled = True
+                self._startup_event.set()
                 self._run_live_source()
             else:
                 self._frame_source.open()
@@ -231,6 +239,8 @@ class DetectionService:
 
                 with self._state_lock:
                     self._last_error = None
+                    self._running = True
+                self._startup_event.set()
                 connected_at = time.monotonic()
                 while not self._stop_event.is_set():
                     try:

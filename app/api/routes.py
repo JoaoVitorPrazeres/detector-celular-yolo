@@ -38,9 +38,11 @@ from app.api.schemas import (
     DetectionActionResponse,
     DetectionStatusResponse,
     ErrorResponse,
+    ImageDirectoryResponse,
     ImageItem,
     ImagePage,
     UpdateCameraRequest,
+    UpdateImageDirectoryRequest,
 )
 from app.core.config import CameraConfig
 from app.core.logging import redact_sensitive_urls
@@ -593,6 +595,41 @@ def stop_detection(
             detail=redact_sensitive_urls(str(error)),
         ) from error
     return DetectionActionResponse(running=False, changed=changed)
+
+
+@router.get(
+    "/api/settings/images",
+    response_model=ImageDirectoryResponse,
+    responses={401: {"model": ErrorResponse}},
+)
+def get_image_directory(
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+) -> ImageDirectoryResponse:
+    return ImageDirectoryResponse(directory=str(runtime.image_directory()))
+
+
+@router.patch(
+    "/api/settings/images",
+    response_model=ImageDirectoryResponse,
+    responses={
+        401: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+def update_image_directory(
+    settings_request: UpdateImageDirectoryRequest,
+    _user: AuthenticatedUser,
+    runtime: RuntimeDependency,
+) -> ImageDirectoryResponse:
+    try:
+        directory = runtime.set_image_directory(Path(settings_request.directory))
+    except CameraActiveError as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    except (OSError, RuntimeError, ValueError) as error:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)) from error
+    return ImageDirectoryResponse(directory=str(directory))
 
 
 @router.get(
