@@ -195,6 +195,25 @@
           </button>
         </div>
 
+        <form id="image-directory-form" class="image-directory-form">
+          <label for="image-directory">
+            <span>Pasta de imagens</span>
+            <input
+              id="image-directory"
+              name="directory"
+              type="text"
+              maxlength="4096"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="/srv/compartilhada"
+              required
+            >
+          </label>
+          <button id="image-directory-submit" class="button button-start" type="submit">
+            Salvar pasta
+          </button>
+        </form>
+
         <div class="gallery-filters" role="group" aria-label="Filtrar capturas">
           <label class="date-filter">
             <span>Câmera</span>

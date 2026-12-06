@@ -143,6 +143,23 @@ def make_service(
     )
 
 
+def test_live_source_reports_open_failure_instead_of_running() -> None:
+    source = FakeFrameSource(fail_on_open=True)
+    source.is_live = True
+    service, _, _, _, _, _ = make_service(source=source)
+
+    assert service.start() is True
+    assert source.opened is False
+
+    deadline = time.monotonic() + 1
+    while service.status().error is None and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert not service.status().running
+    assert service.status().error is not None
+    service.stop()
+
+
 def test_start_is_idempotent_and_stop_releases_source() -> None:
     service, source, detector, _, _, _ = make_service()
 

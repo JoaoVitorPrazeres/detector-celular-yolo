@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     camera_config_path: Path = Path(".camera-config.json")
     auth_config_path: Path = Path(".auth-config.json")
     auth_session_secret_path: Path = Path(".auth-session-secret")
+    image_directory_config_path: Path = Path(".image-directory.json")
     model_path: Path = Path("models/yolo11n.pt")
     image_directory: Path = Path("/srv/compartilhada")
     confidence: float = Field(default=0.25, ge=0.0, le=1.0)

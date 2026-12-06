@@ -3,6 +3,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from logging import Logger
+from pathlib import Path
 
 from app.core.config import CameraConfig, Settings
 from app.core.logging import configure_logging
@@ -10,6 +11,7 @@ from app.domain.interfaces import ImageRepository
 from app.infrastructure.camera_config_repository import CameraConfigRepository
 from app.infrastructure.frame_annotator import OpenCVFrameAnnotator
 from app.infrastructure.frame_source import create_frame_source
+from app.infrastructure.image_directory_repository import ImageDirectoryRepository
 from app.infrastructure.image_repository import FileSystemImageRepository
 from app.infrastructure.yolo_detector import YoloDetector
 from app.services.camera_manager import (
@@ -40,6 +42,7 @@ class ApiRuntime:
     camera_manager: CameraManager | None = None
     camera_factory: CameraFactory | None = None
     camera_config_repository: CameraConfigRepository | None = None
+    image_directory_repository: ImageDirectoryRepository | None = None
     _camera_add_lock: threading.Lock = field(
         default_factory=threading.Lock,
         init=False,
@@ -205,6 +208,37 @@ class ApiRuntime:
                 raise RuntimeError("O gerenciamento de câmeras não está disponível.")
             return self.camera_manager.stop_camera(camera_id)
 
+    def image_directory(self) -> Path:
+        return getattr(self.image_repository, "directory", Path())
+
+    def set_image_directory(self, directory: Path) -> Path:
+        with self._camera_add_lock:
+            if self.camera_manager is not None:
+                active = [
+                    camera for camera in self.camera_manager.list_cameras()
+                    if camera.service.status().running
+                ]
+                if active:
+                    raise CameraActiveError(
+                        "Pare todas as câmeras antes de alterar a pasta de imagens."
+                    )
+            resolved = directory.expanduser().resolve()
+            try:
+                resolved.mkdir(parents=True, exist_ok=True)
+                if not resolved.is_dir():
+                    raise ValueError("A pasta de imagens deve ser um diretório válido.")
+                setter = getattr(self.image_repository, "set_directory", None)
+                if setter is None:
+                    raise RuntimeError("Este repositório não permite alterar a pasta.")
+                setter(resolved)
+                if self.image_directory_repository is not None:
+                    self.image_directory_repository.save(resolved)
+            except (OSError, PermissionError) as error:
+                raise RuntimeError(
+                    "Não foi possível acessar a pasta de imagens."
+                ) from error
+            return resolved
+
     def is_dashboard_camera(self, camera_id: str) -> bool:
         """Whether the camera is owned by the private dashboard configuration."""
         repository = self.camera_config_repository
@@ -216,7 +250,9 @@ class ApiRuntime:
 def build_runtime(settings: Settings, logger: Logger | None = None) -> ApiRuntime:
     """Compose the production adapters and application service."""
     app_logger = logger or configure_logging(settings.log_level)
-    repository = FileSystemImageRepository(settings.image_directory)
+    image_directory_repository = ImageDirectoryRepository(settings.image_directory_config_path)
+    persisted_directory = image_directory_repository.load()
+    repository = FileSystemImageRepository(persisted_directory or settings.image_directory)
 
     camera_config_repository = CameraConfigRepository(settings.camera_config_path)
     camera_configs = [
@@ -248,4 +284,5 @@ def build_runtime(settings: Settings, logger: Logger | None = None) -> ApiRuntim
         manager,
         create_camera,
         camera_config_repository,
+        image_directory_repository,
     )

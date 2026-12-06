@@ -162,6 +162,34 @@ def camera_admin_client(
         yield client, runtime, camera_repository
 
 
+def test_image_directory_can_be_read_and_updated(camera_admin_client: tuple[TestClient, ApiRuntime, CameraConfigRepository], tmp_path: Path) -> None:
+    client, runtime, _ = camera_admin_client
+
+    initial = client.get("/api/settings/images")
+    assert initial.status_code == 200
+
+    target = tmp_path / "selected-captures"
+    response = client.patch("/api/settings/images", json={"directory": str(target)})
+
+    assert response.status_code == 200
+    assert response.json() == {"directory": str(target.resolve())}
+    assert runtime.image_directory() == target.resolve()
+    assert target.is_dir()
+
+
+def test_image_directory_cannot_change_while_camera_is_running(camera_admin_client: tuple[TestClient, ApiRuntime, CameraConfigRepository], tmp_path: Path) -> None:
+    client, runtime, _ = camera_admin_client
+    runtime.start_camera("configured")
+
+    response = client.patch(
+        "/api/settings/images",
+        json={"directory": str(tmp_path / "other-captures")},
+    )
+
+    assert response.status_code == 409
+    assert "Pare todas as câmeras" in response.json()["detail"]
+
+
 def test_routes_require_basic_auth(tmp_path: Path) -> None:
     runtime = ApiRuntime(
         cast(DetectionService, FakeDetectionService()),

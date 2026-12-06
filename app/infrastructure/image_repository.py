@@ -15,8 +15,18 @@ class FileSystemImageRepository:
     )
 
     def __init__(self, directory: Path) -> None:
-        self._directory = directory.expanduser().resolve()
-        self._directory.mkdir(parents=True, exist_ok=True)
+        self.set_directory(directory)
+
+    @property
+    def directory(self) -> Path:
+        return self._directory
+
+    def set_directory(self, directory: Path) -> None:
+        resolved = directory.expanduser().resolve()
+        resolved.mkdir(parents=True, exist_ok=True)
+        if not resolved.is_dir():
+            raise ValueError("A pasta de imagens deve ser um diretório válido.")
+        self._directory = resolved
 
     def save(
         self,

@@ -1118,6 +1118,32 @@ h1 {
   color: var(--color-text-secondary);
 }
 
+.image-directory-form {
+  display: flex;
+  align-items: end;
+  gap: 0.75rem;
+  margin: 0.25rem 0 1rem;
+}
+
+.image-directory-form label {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: var(--font-size-sm);
+}
+
+.image-directory-form input {
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
 .gallery-filters {
   display: flex;
   flex-wrap: wrap;
@@ -1396,6 +1422,14 @@ h1 {
 }
 
 @media (max-width: 39.99rem) {
+  .image-directory-form {
+    align-items: stretch;
+  }
+
+  .image-directory-form .button {
+    width: 100%;
+  }
+
   .topbar {
     min-height: 4rem;
     padding-inline: 1rem;
